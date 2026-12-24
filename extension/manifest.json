@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Swellmark",
+  "version": "0.1.0",
+  "description": "Shows your Swellmark scorecard while you watch YouTube. Needs the Swellmark app running on this computer.",
+  "icons": { "128": "icon.png" },
+  "action": { "default_title": "Open Swellmark" },
+  "background": { "service_worker": "background.js" },
+  "host_permissions": ["http://localhost:4310/*"],
+  "content_scripts": [{ "matches": ["https://www.youtube.com/*"], "js": ["content.js"], "run_at": "document_idle" }]
+}

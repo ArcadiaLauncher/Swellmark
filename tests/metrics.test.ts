@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { audit, bestTime, checklist, localSlot, median, relatedTerms, scoreKeyword, scoreVideo, tagChars } from '../shared/metrics.ts'
+import type { Channel, Video } from '../shared/types.ts'
+
+const NOW = Date.parse('2026-12-20T12:00:00Z')
+const H = 3_600_000
+const vid = (id: string, daysAgo: number, views: number | null, o: Partial<Video> = {}): Video => ({
+  id, title: `Video ${id}`, description: '', tags: [], channelId: 'c', channelTitle: 'C', publishedAt: new Date(NOW - daysAgo * 24 * H).toISOString(),
+  durationSec: 600, isShort: false, views, likes: 40, comments: 10, thumb: '', hd: true, captions: false, ...o,
+})
+const steady = Array.from({ length: 10 }, (_, i) => vid(`s${i}`, 5 + i * 5, 1000))
+
+test('median', () => { assert.equal(median([]), null); assert.equal(median([3, 1, 2]), 2); assert.equal(median([4, 1, 2, 3]), 2.5) })
+
+test('a video is compared with the channel’s other videos, not itself', () => {
+  const s = scoreVideo(vid('hit', 4, 5000), [vid('hit', 4, 5000), ...steady], NOW)
+  assert.equal(s.usualViews, 1000); assert.equal(s.multiple, 5); assert.equal(s.engagementPct, 1)
+  assert.ok(Math.abs(s.viewsPerHour! - 5000 / 96) < 1e-9)
+})
+test('new videos, Shorts and hidden counts do not distort the usual', () => {
+  const noise = [vid('new', 1, 5), vid('short', 9, 900_000, { isShort: true }), vid('hidden', 9, null)]
+  assert.equal(scoreVideo(vid('x', 4, 2000), [...steady, ...noise], NOW).multiple, 2)
+})
+test('no multiple from fewer than 5 videos or a hidden count', () => {
+  assert.equal(scoreVideo(vid('x', 4, 2000), steady.slice(0, 4), NOW).multiple, null)
+  assert.equal(scoreVideo(vid('x', 4, null), steady, NOW).multiple, null)
+})
+test('keyword scores stay in range and move the right way', () => {
+  const list = (views: number, title: string) => Array.from({ length: 20 }, (_, i) => vid(`${i}`, 30, views, { title, channelId: `${i}` }))
+  const subs = (n: number) => new Map(Array.from({ length: 20 }, (_, i) => [`${i}`, n] as const))
+  const easy = scoreKeyword('stew recipe', list(200_000, 'Dinner ideas'), subs(900), NOW)!
+  const hard = scoreKeyword('stew recipe', list(200_000, 'Best Stew Recipe'), subs(5_000_000), NOW)!
+  const quiet = scoreKeyword('stew recipe', list(30, 'Dinner ideas'), subs(900), NOW)!
+  assert.ok(easy.overall > hard.overall && easy.demand === hard.demand && quiet.demand < easy.demand)
+  for (const s of [easy, hard, quiet]) for (const n of [s.demand, s.competition, s.overall]) assert.ok(n >= 0 && n <= 100)
+  assert.equal(scoreKeyword('x', [], new Map(), NOW), null)
+})
+test('related terms need two videos and skip the search itself', () => {
+  const r = relatedTerms('beef stew', [vid('a', 1, 10, { title: 'Beef Stew in a Slow Cooker' }), vid('b', 1, 30, { title: 'Slow Cooker Beef Stew' }), vid('c', 1, 9, { title: 'Pressure pot beans' })])
+  assert.ok(r.some((t) => t.term === 'slow cooker' && t.videos === 2 && t.medianViews === 20))
+  assert.ok(!r.some((t) => t.term === 'beef stew' || t.term.includes('pressure')))
+})
+test('checklist', () => {
+  const good = checklist({ title: 'Slow cooker beef stew for busy nights', description: `Slow cooker beef stew. ${'x'.repeat(200)}\n0:00 Start\n1:00 Cut\n2:00 Cook`, tags: ['a', 'b', 'c', 'd', 'e'], keyword: 'beef stew' })
+  assert.equal(good.score, 100)
+  assert.ok(checklist({ title: 'HUGE CRAZY', description: '', tags: [] }).score < 20)
+  assert.equal(tagChars(['one', 'two words']), 3 + 9 + 2 + 1)
+  assert.ok(!checklist({ title: 'x', description: '', tags: [], isShort: true }).items.some((i) => i.id === 'chapters'))
+})
+test('time slots use the viewer’s zone, including across midnight', () => {
+  assert.deepEqual(localSlot('2026-12-20T02:00:00Z', 'America/New_York'), { day: 6, block: 5 })
+  assert.deepEqual(localSlot('2026-12-20T00:10:00Z', 'UTC'), { day: 0, block: 0 })
+})
+test('best time finds the stronger slot and admits a thin sample', () => {
+  const vs = Array.from({ length: 24 }, (_, i) => vid(`${i}`, 7 * (i % 12) + (i < 12 ? 7 : 10), i < 12 ? 3000 : 1000))
+  const b = bestTime(vs, 'UTC', NOW)
+  assert.equal(b.best[0].day, 0); assert.ok(b.best[0].index! > b.best[1].index!); assert.equal(b.confident, false); assert.equal(b.slots.length, 42)
+})
+test('audit lists problems first and handles empty channels', () => {
+  const ch: Channel = { id: 'c', title: 'C', handle: '', description: '', thumb: '', subs: 1, views: 1, videoCount: 1, createdAt: '', uploads: '' }
+  const a = audit(ch, steady, NOW)
+  assert.ok(a.score >= 0 && a.score <= 100 && !a.findings[0].ok)
+  assert.deepEqual(audit(ch, [], NOW).findings, [])
+  assert.doesNotThrow(() => audit(ch, steady.map((v) => ({ ...v, views: null })), NOW))
+})

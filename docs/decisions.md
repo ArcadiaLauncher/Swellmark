@@ -1,0 +1,13 @@
+# Decisions
+
+1. **Runs on the user's PC, not a website.** Google sign-ins and files stay local, there are no hosting costs, and Claude can upload local files. Hosting later means replacing `server/db.ts` and adding accounts.
+2. **Custom scores are off with real data until approved.** Google's developer policy III.E.4.h and its derived metrics policy require it. Read on 2026-12-24.
+3. **Nothing is scraped.** No undocumented YouTube addresses, and the extension reads only the page address.
+4. **Uploads from Claude start private.** Going public is a separate tool, so the user approves it separately.
+5. **Visibility changes only on videos uploaded here.** YouTube does not report the AI-content answer back, so an update to any other video could erase it.
+6. **Sample and real data use separate database files**, so they can never mix.
+7. **Usual views = median of up to 30 other uploads of the same kind, at least 3 days old.** A median ignores one lucky hit.
+8. **The desktop app uses Electron.** The server is already Node code, so it runs inside unchanged. The window reaches it through `swellmark://app`, not a web server. A listener on 127.0.0.1:4310 stays only for Google's sign-in reply and the extension.
+9. **The installed app keeps its files in the user's profile (`~/Swellmark`), not AppData.** The Claude app sees a private copy of AppData, so its uploads and the app's data would drift apart.
+10. **Keys are typed in Settings, not in a file.** The page can send keys in but never read them back; it only learns which ones are filled in. They are still stored as plain text in `.env.local`, so the Claude connection can read them too.
+11. **Updates come from this repository's GitHub releases.** GitHub builds each one from a version tag. The app checks the download against the SHA-512 in the release. That catches damaged files, not a stolen account: whoever can publish here can run a program on every user's PC, so the account needs two-factor sign-in.

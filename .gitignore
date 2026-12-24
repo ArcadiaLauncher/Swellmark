@@ -1,0 +1,14 @@
+node_modules/
+dist/
+desktop-dist/
+release/
+data/
+videos/*
+!videos/README.md
+.env
+.env.*
+!.env.example
+*.log
+.vite/
+.DS_Store
+Thumbs.db

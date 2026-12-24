@@ -1,0 +1,258 @@
+// Swellmark's own formulas. Pure functions, so every number on screen can be tested and explained.
+import type {
+  Audit, BestTime, Channel, Checklist, CheckItem, Finding, KeywordScores, RelatedTerm, TimeSlot, Video, VideoScores,
+} from './types.ts'
+
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+export const STANDOUT = 2
+export const SHORT_MAX_SEC = 180
+
+export function median(xs: number[]): number | null {
+  if (!xs.length) return null
+  const s = [...xs].sort((a, b) => a - b)
+  const m = s.length >> 1
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+
+const clamp = (n: number, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, n))
+const ageHours = (v: Video, now: number) => Math.max(1, (now - Date.parse(v.publishedAt)) / HOUR)
+
+export const viewsPerHour = (v: Video, now = Date.now()) => (v.views === null ? null : v.views / ageHours(v, now))
+
+export function engagementPct(v: Video): number | null {
+  if (!v.views || (v.likes === null && v.comments === null)) return null
+  return (((v.likes ?? 0) + (v.comments ?? 0)) / v.views) * 100
+}
+
+/**
+ * A channel's usual views: the median of its other recent uploads of the same kind
+ * (Shorts against Shorts), skipping anything under 3 days old because it is still collecting views.
+ */
+export function usualViews(v: Pick<Video, 'id' | 'isShort'>, uploads: Video[], now = Date.now()) {
+  const pool = uploads
+    .filter((u) => u.id !== v.id && u.isShort === v.isShort && u.views !== null && now - Date.parse(u.publishedAt) >= 3 * DAY)
+    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+    .slice(0, 30)
+  return { usual: pool.length >= 5 ? median(pool.map((u) => u.views!)) : null, sample: pool.length }
+}
+
+export function scoreVideo(v: Video, uploads: Video[], now = Date.now(), recentPerHour: number | null = null): VideoScores {
+  const { usual, sample } = usualViews(v, uploads, now)
+  return {
+    viewsPerHour: viewsPerHour(v, now),
+    recentPerHour,
+    engagementPct: engagementPct(v),
+    usualViews: usual,
+    multiple: usual && v.views !== null ? v.views / usual : null,
+    sample,
+  }
+}
+
+// --- Keywords -------------------------------------------------------------
+
+const STOP = new Set(('a an and are as at be but by can do does for from get got had has have he her his how i if in into is it its ' +
+  'just like me my no not of on or our out she so than that the their them then there these they this to too up us was we were what ' +
+  'when where which who why will with you your vs ft feat video videos official new full part ep episode').split(' '))
+
+export const words = (s: string): string[] => s.toLowerCase().normalize('NFKC').match(/[\p{L}\p{N}][\p{L}\p{N}'’+#-]*/gu) ?? []
+
+export function hasAllWords(text: string, query: string) {
+  const t = new Set(words(text))
+  const q = words(query)
+  return q.length > 0 && q.every((w) => t.has(w))
+}
+
+/** Demand 100 = the typical ranking video earns 10,000 views a day. */
+const DEMAND_CEILING = 10_000
+
+export function scoreKeyword(query: string, videos: Video[], subs: Map<string, number | null>, now = Date.now()): KeywordScores | null {
+  const top = videos.filter((v) => v.views !== null).slice(0, 20)
+  if (top.length < 5) return null
+  const perDay = median(top.map((v) => viewsPerHour(v, now)! * 24))!
+  const demand = clamp((Math.log10(1 + perDay) / Math.log10(1 + DEMAND_CEILING)) * 100)
+  const known = top.filter((v) => typeof subs.get(v.channelId) === 'number')
+  const big = known.length ? known.filter((v) => subs.get(v.channelId)! >= 100_000).length / known.length : 0.5
+  const exact = top.filter((v) => hasAllWords(v.title, query)).length / top.length
+  const strength = clamp((Math.log10(1 + median(top.slice(0, 10).map((v) => v.views!))!) / 6) * 100) / 100
+  const competition = clamp((0.4 * big + 0.35 * exact + 0.25 * strength) * 100)
+  return {
+    demand: Math.round(demand),
+    competition: Math.round(competition),
+    overall: Math.round(0.55 * demand + 0.45 * (100 - competition)),
+    medianViewsPerDay: Math.round(perDay),
+    bigChannelShare: big,
+    exactTitleShare: exact,
+    sample: top.length,
+  }
+}
+
+/** Phrases that keep turning up in the titles and tags of the videos ranking for a search. */
+export function relatedTerms(query: string, videos: Video[], limit = 18): RelatedTerm[] {
+  const seen = new Map<string, Set<Video>>()
+  const add = (term: string, v: Video) => {
+    if (term.length < 4 || term.length > 60) return
+    if (!seen.has(term)) seen.set(term, new Set())
+    seen.get(term)!.add(v)
+  }
+  for (const v of videos) {
+    const t = words(v.title)
+    for (const n of [2, 3]) {
+      for (let i = 0; i + n <= t.length; i++) {
+        const g = t.slice(i, i + n)
+        if (!g.some((w) => STOP.has(w))) add(g.join(' '), v)
+      }
+    }
+    for (const tag of v.tags) add(words(tag).join(' '), v)
+  }
+  const q = words(query).join(' ')
+  const ranked = [...seen]
+    .filter(([term, vs]) => vs.size >= 2 && term !== q && words(term).some((w) => !STOP.has(w)))
+    .sort((a, b) => b[1].size - a[1].size || b[0].length - a[0].length)
+  const kept: [string, Set<Video>][] = []
+  for (const [term, vs] of ranked) {
+    // Drop "stew recipe" when "beef stew recipe" is already listed for the same videos.
+    if (kept.some(([k, kv]) => k.includes(term) && kv.size >= vs.size)) continue
+    kept.push([term, vs])
+    if (kept.length === limit) break
+  }
+  return kept.map(([term, vs]) => ({
+    term,
+    videos: vs.size,
+    medianViews: median([...vs].flatMap((v) => (v.views === null ? [] : [v.views]))),
+  }))
+}
+
+// --- Packaging checklist --------------------------------------------------
+
+export interface Draft {
+  title: string
+  description: string
+  tags: string[]
+  isShort?: boolean
+  captions?: boolean
+  hd?: boolean
+  keyword?: string
+}
+
+export const tagChars = (tags: string[]) => tags.reduce((n, t) => n + t.length + (/\s/.test(t) ? 2 : 0), 0) + Math.max(0, tags.length - 1)
+
+export function checklist(d: Draft): Checklist {
+  const len = [...d.title.trim()].length
+  const desc = d.description.trim()
+  const chapters = (desc.match(/^\s*(?:\d{1,2}:)?\d{1,2}:\d{2}\b/gm) ?? []).length
+  const hashtags = (desc.match(/(^|\s)#[\p{L}\p{N}_]+/gu) ?? []).length
+  const caps = (d.title.match(/\b\p{Lu}{4,}\b/gu) ?? []).length
+  const items: CheckItem[] = [
+    { id: 'title-length', label: 'Title length', ok: len >= 25 && len <= 70, weight: 20,
+      detail: `${len} characters`, fix: len > 70 ? 'Cut it to 70 characters or fewer so phones show the whole title.' : 'Use at least 25 characters so it says what the video is about.' },
+    { id: 'title-caps', label: 'Title is not shouting', ok: caps <= 1, weight: 8,
+      detail: caps ? `${caps} word${caps > 1 ? 's' : ''} in capitals` : 'No long words in capitals', fix: 'Keep capitals for one word at most.' },
+    { id: 'desc-length', label: 'Description', ok: desc.length >= 200, weight: 18,
+      detail: `${desc.length} characters`, fix: 'Write at least 200 characters and say what the viewer gets in the first two lines.' },
+    { id: 'tags', label: 'Tags', ok: d.tags.length >= 5 && tagChars(d.tags) <= 500, weight: 10,
+      detail: `${d.tags.length} tags, ${tagChars(d.tags)} of 500 characters`, fix: tagChars(d.tags) > 500 ? 'YouTube allows 500 characters of tags. Remove some.' : 'Add at least 5, including common misspellings of your topic.' },
+    { id: 'hashtags', label: 'Hashtags', ok: hashtags <= 5, weight: 5,
+      detail: `${hashtags} in the description`, fix: 'Keep it to 5 or fewer.' },
+  ]
+  if (!d.isShort) items.push({ id: 'chapters', label: 'Chapters', ok: chapters >= 3, weight: 12,
+    detail: chapters ? `${chapters} timestamps` : 'No timestamps', fix: 'Add at least 3 timestamps, starting at 0:00.' })
+  if (d.captions !== undefined) items.push({ id: 'captions', label: 'Captions', ok: d.captions, weight: 12,
+    detail: d.captions ? 'Uploaded captions found' : 'No uploaded captions', fix: 'Upload or correct the captions. Automatic ones do not count here.' })
+  if (d.hd !== undefined) items.push({ id: 'hd', label: 'HD picture', ok: d.hd, weight: 8,
+    detail: d.hd ? 'HD' : 'Standard definition', fix: 'Export at 1080p or higher.' })
+  if (d.keyword?.trim()) {
+    const at = d.title.toLowerCase().indexOf(d.keyword.trim().toLowerCase())
+    items.push({ id: 'kw-title', label: 'Keyword in the title', ok: hasAllWords(d.title, d.keyword), weight: 15,
+      detail: at < 0 ? (hasAllWords(d.title, d.keyword) ? 'All its words are there' : 'Not there') : at <= 30 ? 'Near the start' : 'There, but late', fix: `Work "${d.keyword.trim()}" into the title.` })
+    items.push({ id: 'kw-desc', label: 'Keyword in the first lines', ok: hasAllWords(desc.slice(0, 200), d.keyword), weight: 10,
+      detail: 'Checks the first 200 characters', fix: `Mention "${d.keyword.trim()}" in the first two lines.` })
+  }
+  const total = items.reduce((n, i) => n + i.weight, 0)
+  return { score: Math.round((items.reduce((n, i) => n + (i.ok ? i.weight : 0), 0) / total) * 100), items }
+}
+
+// --- Best time to post ----------------------------------------------------
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+export function localSlot(iso: string, timeZone: string) {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(iso))
+  return {
+    day: DAYS.indexOf(p.find((x) => x.type === 'weekday')!.value),
+    block: Math.floor(Number(p.find((x) => x.type === 'hour')!.value) / 4),
+  }
+}
+
+/** Compares each upload with the channel's usual views, grouped by the local day and 4-hour block it went out in. */
+export function bestTime(uploads: Video[], timeZone: string, now = Date.now()): BestTime {
+  const cells = new Map<string, number[]>()
+  let sample = 0
+  for (const v of uploads) {
+    if (v.views === null || now - Date.parse(v.publishedAt) < 3 * DAY) continue
+    const m = scoreVideo(v, uploads, now).multiple
+    if (m === null) continue
+    const s = localSlot(v.publishedAt, timeZone)
+    const key = `${s.day}-${s.block}`
+    cells.set(key, [...(cells.get(key) ?? []), m])
+    sample++
+  }
+  const slots: TimeSlot[] = []
+  for (let day = 0; day < 7; day++) for (let block = 0; block < 6; block++) {
+    const c = cells.get(`${day}-${block}`) ?? []
+    slots.push({ day, block, count: c.length, index: median(c) })
+  }
+  const best = slots.filter((s) => s.count >= 3).sort((a, b) => b.index! - a.index!).slice(0, 3)
+  return { slots, best, sample, timeZone, confident: sample >= 30 && best.length >= 2 }
+}
+
+// --- Channel audit --------------------------------------------------------
+
+export function audit(channel: Channel, uploads: Video[], now = Date.now()): Audit {
+  const vids = [...uploads].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 50)
+  const f: Finding[] = []
+  const add = (id: string, title: string, ok: boolean, evidence: string, next: string, weight: number) => f.push({ id, title, ok, evidence, next, weight })
+  if (vids.length < 5) return { score: 0, findings: [], sample: vids.length }
+
+  const last30 = vids.filter((v) => now - Date.parse(v.publishedAt) < 30 * DAY).length
+  add('cadence', 'Posting often enough', last30 >= 4, `${last30} upload${last30 === 1 ? '' : 's'} in the last 30 days`,
+    'Aim for one a week. A pace you can hold for three months beats a burst.', 15)
+
+  const gaps = vids.slice(0, 13).slice(1).map((v, i) => (Date.parse(vids[i].publishedAt) - Date.parse(v.publishedAt)) / DAY)
+  const mid = median(gaps)!
+  const longest = Math.max(...gaps)
+  add('rhythm', 'Steady rhythm', longest <= Math.max(7, mid * 3), `Usually ${mid.toFixed(1)} days apart, longest recent gap ${longest.toFixed(0)} days`,
+    'Keep one finished video in reserve for busy weeks.', 10)
+
+  const scored = vids.map((v) => ({ v, m: scoreVideo(v, vids, now).multiple })).filter((x): x is { v: Video; m: number } => x.m !== null && now - Date.parse(x.v.publishedAt) >= 3 * DAY)
+  const hits = scored.filter((x) => x.m >= STANDOUT).sort((a, b) => b.m - a.m)
+  add('hits', 'Videos that break out', scored.length > 0 && hits.length / scored.length >= 0.08, hits.length ? `${hits.length} of ${scored.length} reached ${STANDOUT}x your usual. Best: "${hits[0].v.title}" at ${hits[0].m.toFixed(1)}x` : `None of ${scored.length} reached ${STANDOUT}x your usual`,
+    hits.length ? 'Make a follow-up to your best one: same promise, new angle.' : 'Look at Standouts from channels your size and try one of their formats.', 20)
+
+  const half = Math.min(10, Math.floor(vids.length / 2))
+  const settled = vids.filter((v) => v.views !== null && now - Date.parse(v.publishedAt) >= 3 * DAY)
+  const recent = median(settled.slice(0, half).map((v) => v.views!)) ?? 0
+  const before = median(settled.slice(half, half * 2).map((v) => v.views!)) ?? 0
+  const change = before ? (recent / before - 1) * 100 : 0
+  add('trend', 'Views are holding up', change >= -10, `Last ${half} uploads are ${Math.abs(change).toFixed(0)}% ${change >= 0 ? 'above' : 'below'} the ${half} before`,
+    'Compare the titles and thumbnails of the two groups and note what changed.', 20)
+
+  const share = (test: (v: Video) => boolean) => vids.filter(test).length / vids.length
+  const pct = (n: number) => `${Math.round(n * 100)}%`
+  const titles = share((v) => [...v.title].length <= 70)
+  add('titles', 'Titles fit on a phone', titles >= 0.8, `${pct(titles)} are 70 characters or shorter`, 'Shorten the long ones, starting with your most viewed.', 10)
+  const descs = share((v) => v.description.trim().length >= 200)
+  add('descriptions', 'Descriptions say enough', descs >= 0.7, `${pct(descs)} have 200 characters or more`, 'Write a reusable outline and fill it in for each upload.', 10)
+  const tags = share((v) => v.tags.length >= 5)
+  add('tags', 'Tags are filled in', tags >= 0.7, `${pct(tags)} have 5 or more tags`, 'Low effort, small effect. Do it while uploading.', 5)
+  const caps = share((v) => v.captions)
+  add('captions', 'Captions uploaded', caps >= 0.5, `${pct(caps)} have uploaded captions`, 'Correct the automatic captions on your most viewed videos first.', 5)
+  add('about', 'Channel description', channel.description.trim().length >= 100, `${channel.description.trim().length} characters`, 'Say who the channel is for and what they get, in two sentences.', 5)
+
+  const total = f.reduce((n, x) => n + x.weight, 0)
+  return {
+    score: Math.round((f.reduce((n, x) => n + (x.ok ? x.weight : 0), 0) / total) * 100),
+    findings: f.sort((a, b) => Number(a.ok) - Number(b.ok) || b.weight - a.weight),
+    sample: vids.length,
+  }
+}

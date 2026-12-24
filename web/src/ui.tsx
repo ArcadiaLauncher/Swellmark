@@ -1,0 +1,69 @@
+import { ArrowUpRight, Check, CircleAlert, X } from 'lucide-react'
+import { createContext, useContext, useState, type AnchorHTMLAttributes, type ReactNode } from 'react'
+import type { Checklist as List, ScoredVideo, Status, Video } from '../../shared/types.ts'
+import { ago, ApiError, channelPath, clock, go, isSample, n, times, videoPath } from './lib.ts'
+
+export const StatusContext = createContext<{ status: Status; reload: () => void }>(null!)
+export const useStatus = () => useContext(StatusContext)
+
+export function Link({ to, onClick, ...p }: { to: string } & AnchorHTMLAttributes<HTMLAnchorElement>) {
+  return <a href={to} {...p} onClick={(e) => { onClick?.(e); if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(to) }} />
+}
+export function Page({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return <><header className="page-head"><div><h1>{title}</h1>{lead && <p className="lead">{lead}</p>}</div>{actions && <div className="actions">{actions}</div>}</header>{children}</>
+}
+export function Section({ title, aside, children, className = '' }: { title?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
+  return <section className={`panel ${className}`}>{title && <div className="panel-head"><h2>{title}</h2>{aside}</div>}{children}</section>
+}
+export function Problem({ error, retry }: { error: ApiError; retry?: () => void }) {
+  if (error.code === 'scores_off') return <ScoresOff />
+  const setup = ['claude_not_set_up', 'claude_key', 'google_not_set_up', 'not_connected', 'google_sign_in', 'bad_key', 'api_off', 'claude_limit'].includes(error.code)
+  return <div className="notice bad" role="alert"><CircleAlert aria-hidden /><div><p>{error.message}</p>{setup ? <Link className="button" to="/settings">Open Settings</Link> : retry && <button className="button" onClick={retry}>Try again</button>}</div></div>
+}
+export function ScoresOff() {
+  return <div className="notice"><CircleAlert aria-hidden /><div><p><strong>Scores are off for real YouTube data.</strong> Google only allows apps to calculate their own scores after it approves them. Views, likes and dates still come straight from YouTube.</p><Link className="button" to="/settings#scores">How to turn them on</Link></div></div>
+}
+export function Loading({ rows = 4 }: { rows?: number }) {
+  return <div className="loading" role="status"><span className="sr">Loading</span>{Array.from({ length: rows }, (_, i) => <i key={i} />)}</div>
+}
+export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) { return <div className="empty"><p>{children}</p>{action}</div> }
+
+/** Says that a number is ours, and how it was worked out. */
+export function Estimate({ children }: { children: ReactNode }) {
+  return <details className="estimate"><summary>Swellmark estimate, not YouTube data. How it works</summary><div>{children}</div></details>
+}
+export function Multiple({ v }: { v: ScoredVideo }) {
+  const m = v.scores?.multiple
+  if (m === null || m === undefined) return null
+  return <span className={`multiple ${m >= 2 ? 'high' : m < 0.8 ? 'low' : ''}`} title="Views compared with this channel's usual. Swellmark estimate.">{times(m)} <small>usual</small></span>
+}
+export function Thumb({ v }: { v: Video }) {
+  return <span className="thumb"><img src={v.thumb} alt="" width={160} height={90} loading="lazy" /><small>{clock(v.durationSec)}</small></span>
+}
+export function VideoList({ videos, limit = 12, channel = true }: { videos: (Video | ScoredVideo)[]; limit?: number; channel?: boolean }) {
+  const [max, setMax] = useState(limit)
+  return <>
+    <ul className="videos">{videos.slice(0, max).map((v) => <li key={v.id}>
+      <Link to={videoPath(v.id)} className="video"><Thumb v={v} /><span className="video-text"><strong>{v.title}</strong><span className="meta">{n(v.views)} views, {ago(v.publishedAt)}{v.isShort ? ', Short' : ''}</span></span></Link>
+      <span className="video-side">{'scores' in v && <Multiple v={v} />}{channel && <Link to={channelPath(v.channelId)} className="quiet">{v.channelTitle}</Link>}</span>
+    </li>)}</ul>
+    {videos.length > max && <button className="button more" onClick={() => setMax(max + 20)}>Show {Math.min(20, videos.length - max)} more</button>}
+  </>
+}
+export function ChecklistView({ list }: { list: List }) {
+  return <ul className="checks">{[...list.items].sort((a, b) => Number(a.ok) - Number(b.ok)).map((i) => <li key={i.id} className={i.ok ? 'ok' : 'todo'}>
+    {i.ok ? <Check aria-label="Done" /> : <X aria-label="To fix" />}<div><strong>{i.label}</strong> <span className="meta">{i.detail}</span>{!i.ok && <p>{i.fix}</p>}</div></li>)}</ul>
+}
+export const YouTubeLink = ({ path, id, children }: { path: string; id: string; children: ReactNode }) => isSample(id)
+  ? <span className="tag">Sample, not on YouTube</span>
+  : <a className="button" href={`https://www.youtube.com/${path}`} target="_blank" rel="noreferrer">{children} <ArrowUpRight aria-hidden /></a>
+export function Meter({ label, value, tone = '', hint }: { label: string; value: number; tone?: string; hint?: string }) {
+  return <div className={`meter ${tone}`}><div><span>{label}</span><b>{value}<small> / 100</small></b></div><div className="track"><i style={{ width: `${value}%` }} /></div>{hint && <p className="meta">{hint}</p>}</div>
+}
+export function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return <div className="tabs" role="group" aria-label={label}>{options.map(([k, t]) => <button key={k} aria-pressed={k === value} onClick={() => onChange(k)}>{t}</button>)}</div>
+}
+export function Copy({ text }: { text: string }) {
+  const [done, setDone] = useState('')
+  return <button className="button small" onClick={() => navigator.clipboard.writeText(text).then(() => setDone('Copied'), () => setDone('Copy blocked')).then(() => setTimeout(() => setDone(''), 1800))}><span aria-live="polite">{done || 'Copy'}</span></button>
+}

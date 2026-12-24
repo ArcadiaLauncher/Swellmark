@@ -1,0 +1,83 @@
+{
+  "name": "swellmark",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "vite build --logLevel warn && tsx server/index.ts",
+    "serve": "tsx server/index.ts",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "mcp": "tsx server/mcp.ts",
+    "desktop:build": "vite build --logLevel warn && node desktop/build.mjs",
+    "desktop": "npm run desktop:build && electron .",
+    "installer": "npm run desktop:build && electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "@hono/node-server": "^2.2.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@vitejs/plugin-react": "^6.4.0",
+    "hono": "^5.0.5",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
+    "vite": "^8.4.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  },
+  "description": "A YouTube growth tool that runs on your own PC",
+  "author": "Swellmark",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ArcadiaLauncher/Swellmark.git"
+  },
+  "main": "desktop-dist/main.mjs",
+  "build": {
+    "appId": "app.swellmark.desktop",
+    "productName": "Swellmark",
+    "directories": {
+      "output": "release",
+      "buildResources": "desktop"
+    },
+    "files": [
+      "desktop-dist/**",
+      "dist/**",
+      ".env.example",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "npmRebuild": false,
+    "publish": {
+      "provider": "github",
+      "owner": "ArcadiaLauncher",
+      "repo": "Swellmark"
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "icon": "desktop/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Swellmark-Setup-${version}.${ext}"
+    }
+  }
+}

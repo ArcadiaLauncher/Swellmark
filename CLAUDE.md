@@ -1,0 +1,11 @@
+# Swellmark
+
+Local-first YouTube growth tool. TypeScript, Node 22.13+, Hono, `node:sqlite`, React, Vite. See `docs/PLAN.md` and `docs/decisions.md`.
+
+- Run: `npm start` (http://localhost:4310). Checks: `npm run check`, then the test file that covers your change: `npx tsx --test tests/<name>.test.ts`.
+- Every formula lives in `shared/metrics.ts` as a pure function with a test. If one changes, update its on-screen explanation.
+- Web, extension and Claude tools all go through `server/service.ts` and `server/uploads.ts`. Do not add a second path to YouTube.
+- Every YouTube call must be cached and counted (`spend`). Use official APIs only, never scraping.
+- Custom scores must respect `config.scores` and be labelled as Swellmark estimates.
+- Never read, print or commit `.env.local` or `data/`. Tests must not touch the real network.
+- Do not copy names, wording, artwork or layouts from other products.
