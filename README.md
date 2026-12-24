@@ -33,7 +33,7 @@ Use the Google account that owns your channel for every step.
 
 1. Press **Open Google's page**. Choose **Desktop app**, tick the terms, press **Continue**, then **Download JSON**. Swellmark finds the file in Downloads.
 2. Press the two buttons in step 2 and **Enable** each one. If Google shows **Manage**, it is already on.
-3. Press **Sign in with Google** and tick every box.
+3. Press **Sign in with Google**, pick the same account as in step 1, and tick every box. If Google says "restricted to personal use only" (`client_user_mismatch`), you picked a different account.
 
 That covers public data, your statistics and uploads. Google calls this a [Personal mode](https://support.google.com/cloud/answer/15544987) app: only your account can use it, there is no app review, and the sign-in does not end after 7 days.
 

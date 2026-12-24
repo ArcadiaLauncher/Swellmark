@@ -110,12 +110,12 @@ export function Settings() {
     {restart.error && <Problem error={restart.error} />}
     {!s.listening && <div className="notice bad" role="alert"><p>Another program is using port {s.port}, so signing in to Google or TikTok and the browser extension cannot reach Swellmark. Close any other copy of Swellmark, then restart this one.</p></div>}
     {problem && <div className="notice bad" role="alert"><p>{problem}</p></div>}
-    <Section title="YouTube" aside={<State on={signedIn || (s.youtubeKey && !s.demo)} yes={signedIn ? s.google.channelTitle ?? 'Signed in' : 'Key works, not signed in'} no="Using sample data" />}>
+    <Section title="YouTube" aside={<State on={signedIn || (s.youtubeKey && !s.demo)} yes={signedIn ? s.google.channelTitle ?? 'Signed in' : 'Key works, not signed in'} no={ready ? 'Not signed in yet' : 'Using sample data'} />}>
       <p>This is free and needs no payment card. Use the Google account that owns your channel for every step.</p>
       <ol className="setup">
         <li className={ready ? 'done' : ''}><h3>Make your Google key {ready && <State on yes="Done" no="" />}</h3>
-          {!ready && <><p>On Google’s page: choose <b>Desktop app</b>, tick the terms, press <b>Continue</b>, then press <b>Download JSON</b>.{s.desktop && ' Swellmark finds the file by itself and restarts.'}</p>
-            <GetKey want="google" primary desktop={s.desktop} href="https://console.cloud.google.com/auth/overview/personal?apis=youtube,youtubeanalytics&clientType=desktop" label="Open Google’s page" waiting="Waiting for Google’s file…" onSaved={afterSave} /></>}
+          {!ready && <><p>Pick the Google account that owns your channel. Then on Google’s page: choose <b>Desktop app</b>, tick the terms, press <b>Continue</b>, then press <b>Download JSON</b>.{s.desktop && ' Swellmark finds the file by itself and restarts.'}</p>
+            <GetKey want="google" primary desktop={s.desktop} href={`https://accounts.google.com/AccountChooser?continue=${encodeURIComponent('https://console.cloud.google.com/auth/overview/personal?apis=youtube,youtubeanalytics&clientType=desktop')}`} label="Open Google’s page" waiting="Waiting for Google’s file…" onSaved={afterSave} /></>}
           <details className="more-ways" open={!ready && !s.desktop}><summary>{ready ? 'Change or remove it' : 'Add the file or keys yourself'}</summary><div>
             <KeyFile save={save} />
             <KeyForm {...boxes} fields={[['GOOGLE_CLIENT_ID', 'Client ID'], ['GOOGLE_CLIENT_SECRET', 'Client secret']]} />
@@ -125,7 +125,8 @@ export function Settings() {
             <div className="actions"><a className="button" href={`https://console.cloud.google.com/apis/library/youtube.googleapis.com${project}`} target="_blank" rel="noreferrer">YouTube Data API <ArrowUpRight aria-hidden /></a><a className="button" href={`https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com${project}`} target="_blank" rel="noreferrer">YouTube Analytics API <ArrowUpRight aria-hidden /></a></div></> : <p className="meta">Two buttons appear here after step 1.</p>}</li>
         <li className={signedIn && s.google.channelTitle ? 'done' : ''}><h3>Sign in {signedIn && s.google.channelTitle && <State on yes="Done" no="" />}</h3>
           {!ready ? <p className="meta">After steps 1 and 2.</p> : signedIn ? <div className="actions">{!s.google.channelTitle && <button className="button primary" disabled={check.busy} onClick={() => check.run()}>{check.busy ? 'Checking…' : 'Check again'}</button>}<button className="button" disabled={off.busy} onClick={() => off.run()}>Disconnect</button></div>
-            : <><p>Tick every box Google shows, so statistics and uploads work.</p><a className="button primary" href="/auth/google">Sign in with Google</a></>}
+            : <><p>Pick the same Google account you used in step 1, and tick every box so statistics and uploads work.</p><a className="button primary" href="/auth/google">Sign in with Google</a>
+              <details className="more-ways"><summary>Google says “restricted to personal use only”</summary><div><p>You signed in with a different account from the one that made the key in step 1. Press <b>Sign in with Google</b> again and pick that account.</p><p>If your channel is on the other account, open <b>Change or remove it</b> in step 1, press <b>Remove</b>, and do step 1 again with the account that owns the channel.</p></div></details></>}
           {check.error && <p className="field-error" role="alert">{check.error.message}</p>}{off.error && <Problem error={off.error} />}</li>
       </ol>
       <details className="more-ways"><summary>Use a YouTube API key too (optional)</summary><div><p>You only need this to look up videos and channels without signing in.</p>

@@ -23,7 +23,7 @@ export function signInUrl() {
   pending.set(state, { verifier, at: Date.now() })
   return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
     client_id: config.googleClientId, redirect_uri: redirect(), response_type: 'code', scope: SCOPES.join(' '), state,
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', access_type: 'offline', prompt: 'select_account consent', // a Personal mode client only works for the account that made it
   })}`
 }
 

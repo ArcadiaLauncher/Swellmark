@@ -30,7 +30,9 @@ test('before signing in: real mode, a clear message, and nothing counted', async
 })
 test('after signing in: public data uses the sign-in, and a switched-off API can be retried', async () => {
   off = true
-  const state = new URL((await req('/auth/google')).headers.get('location')!).searchParams.get('state')
+  const to = new URL((await req('/auth/google')).headers.get('location')!).searchParams
+  assert.match(to.get('prompt')!, /select_account/) // or Google can silently pick an account the client refuses
+  const state = to.get('state')
   assert.match(decodeURIComponent((await req(`/auth/callback?code=c&state=${state}`)).headers.get('location')!), /google_error=.*step 2/)
   assert.equal((await get('/api/status')).google.connected, true)
   off = false

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-24
+
+### Fixed
+- Google now asks which account to use, both when making the key and when signing in. Before, it could pick the wrong one and answer "restricted to personal use only".
+
 ## [0.6.0] - 2026-12-24
 
 ### Added
