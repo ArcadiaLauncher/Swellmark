@@ -256,3 +256,20 @@ export function audit(channel: Channel, uploads: Video[], now = Date.now()): Aud
     sample: vids.length,
   }
 }
+
+// --- TikTok and voiceovers ---
+export const TIKTOK_PIECE = 10 * 1024 * 1024
+/** TikTok wants equal pieces of at least 5 MB, with any remainder added to the last one. */
+export function tiktokPieces(size: number): { piece: number; count: number } {
+  const count = Math.max(1, Math.floor(size / TIKTOK_PIECE))
+  return count === 1 ? { piece: size, count } : { piece: TIKTOK_PIECE, count }
+}
+/** The next piece to send. The last one also carries the remainder, as TikTok asks. */
+export const nextPiece = (r: { received: number; piece: number; count: number; size: number }): [number, number] => [r.received, Math.floor(r.received / r.piece) >= r.count - 1 ? r.size : r.received + r.piece]
+/** Leaves only the words to be spoken: drops headings, [stage directions], timestamps, speaker labels and formatting. */
+export const spokenWords = (script: string) => script
+  .replace(/\[[^\]\n]*\]/g, ' ')
+  .split('\n')
+  .filter((l) => !/^\s*(#|-{3,}|\*{3,})/.test(l))
+  .map((l) => l.replace(/\*\*|__|`/g, '').replace(/^\s*(?:[-*]\s+)?(?:\(?\d{1,2}:\d{2}(?:\s*[-\u2013]\s*\d{1,2}:\d{2})?\)?:?\s*)?/, '').replace(/^(?:narrator|voice ?over|vo|host)\s*:\s*/i, '').replace(/\s+/g, ' ').trim())
+  .join('\n').replace(/\n{3,}/g, '\n\n').trim()

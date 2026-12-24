@@ -42,7 +42,7 @@ const claude = await fake((_req, body, res) => {
 after(() => { google.close(); claude.close() })
 
 const folder = temp()
-Object.assign(process.env, { SWELLMARK_NO_ENV_FILE: '1', DATA_DIR: temp(), UPLOAD_FOLDER: folder, YOUTUBE_API_KEY: 'k', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'sec', ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: claude.base, TEST_GOOGLE_BASE: google.base, CLAUDE_MONTHLY_LIMIT_USD: '0.03' })
+Object.assign(process.env, { SWELLMARK_NO_ENV_FILE: '1', DATA_DIR: temp(), UPLOAD_FOLDER: folder, VOICE_FOLDER: temp(), YOUTUBE_API_KEY: 'k', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'sec', ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: claude.base, TEST_GOOGLE_BASE: google.base, CLAUDE_MONTHLY_LIMIT_USD: '0.03' })
 const { app } = await import('../server/app.ts')
 const { setSetting, usedOn, pacificDay, addUsage } = await import('../server/db.ts')
 const { config } = await import('../server/config.ts')

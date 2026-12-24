@@ -1,12 +1,13 @@
 // Sends a video to YouTube in pieces, so a dropped connection can pick up where it stopped.
 import { randomUUID } from 'node:crypto'
-import { open, realpath, stat, readdir } from 'node:fs/promises'
+import { open, stat, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import { tagChars } from '../shared/metrics.ts'
 import type { UploadDetails, UploadRecord } from '../shared/types.ts'
 import { AppError, config } from './config.ts'
 import { db } from './db.ts'
+import { fileInFolder } from './files.ts'
 import { accessToken, googleError } from './google.ts'
 import { spend } from './youtube.ts'
 
@@ -164,9 +165,7 @@ export async function uploadableFiles() {
 }
 
 export async function uploadFromFolder(name: string, details: UploadDetails): Promise<UploadRecord> {
-  if (name !== path.basename(name)) throw new AppError('bad_file', 'Give only the file name, not a path.')
-  const file = await realpath(path.join(config.uploadFolder, name)).catch(() => { throw new AppError('bad_file', `There is no "${name}" in ${config.uploadFolder}.`, 404) })
-  if (path.dirname(file) !== await realpath(config.uploadFolder)) throw new AppError('bad_file', 'That file points outside the upload folder.')
+  const file = await fileInFolder(config.uploadFolder, name)
   const rec = await startUpload(details, { name, size: (await stat(file)).size })
   void pump(rec.id, file, rec.size)
   return rec

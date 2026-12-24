@@ -299,3 +299,8 @@ dialog::backdrop { background: rgb(6 20 24 / .6) }
   .bars li { grid-template-columns: 112px 1fr 38px }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important } }
+
+/* TikTok and voiceovers */
+.saved li { align-items: flex-start }
+.saved strong { overflow-wrap: anywhere }
+.saved audio { display: block; width: 100%; margin-top: 10px }

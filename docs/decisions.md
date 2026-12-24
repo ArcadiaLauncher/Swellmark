@@ -11,3 +11,7 @@
 9. **The installed app keeps its files in the user's profile (`~/Swellmark`), not AppData.** The Claude app sees a private copy of AppData, so its uploads and the app's data would drift apart.
 10. **Keys are typed in Settings, not in a file.** The page can send keys in but never read them back; it only learns which ones are filled in. They are still stored as plain text in `.env.local`, so the Claude connection can read them too.
 11. **Updates come from this repository's GitHub releases.** GitHub builds each one from a version tag. The app checks the download against the SHA-512 in the release. That catches damaged files, not a stolen account: whoever can publish here can run a program on every user's PC, so the account needs two-factor sign-in.
+12. **TikTok search opens TikTok itself.** Its only search API is for approved researchers, and scraping breaks rule 3. Read on 2026-12-24.
+13. **TikTok gets drafts, not posts.** Direct posting from an unreviewed app is private only, and TikTok does not accept apps for one person's accounts. A draft needs only `video.upload`, and the user keeps the last step.
+14. **TikTok data has its own file (`tiktok.db`).** It is never sample data, so it must survive the switch from sample to real YouTube data.
+15. **Voices come from Voicebox on this computer.** It is free and private. Swellmark only adds a ready-made voice or starts the voice download when the user asks.

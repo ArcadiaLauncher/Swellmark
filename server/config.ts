@@ -29,11 +29,14 @@ export const config = {
   googleClientId: env('GOOGLE_CLIENT_ID'),
   googleClientSecret: env('GOOGLE_CLIENT_SECRET'),
   anthropicKey: env('ANTHROPIC_API_KEY'),
+  tiktokKey: env('TIKTOK_CLIENT_KEY'),
+  tiktokSecret: env('TIKTOK_CLIENT_SECRET'),
   claude: Boolean(env('ANTHROPIC_API_KEY')) || env('CLAUDE_AUTH').toLowerCase() === 'profile',
   claudeModel: 'claude-opus-5-6',
   claudeLimitUsd: env('CLAUDE_MONTHLY_LIMIT_USD') ? Number(env('CLAUDE_MONTHLY_LIMIT_USD')) || 0 : 5,
   dataDir: path.resolve(HOME, env('DATA_DIR') || 'data'),
   uploadFolder: path.resolve(HOME, env('UPLOAD_FOLDER') || 'videos'),
+  voiceFolder: path.resolve(HOME, env('VOICE_FOLDER') || 'voiceovers'),
   desktop: on('SWELLMARK_DESKTOP'),
   /** Connects Claude Code to the installed app. It runs the app's own program file as plain Node, so nothing else is needed. */
   claudeCommand: on('SWELLMARK_DESKTOP') ? `claude mcp add --scope user swellmark -e ELECTRON_RUN_AS_NODE=1 -- "${process.execPath}" "${path.join(ROOT, 'desktop-dist', 'mcp.mjs')}"` : null,
@@ -42,10 +45,14 @@ export const config = {
   // Only tests change these.
   apiBase: env('TEST_GOOGLE_BASE') || 'https://www.googleapis.com',
   oauthBase: env('TEST_GOOGLE_BASE') || 'https://oauth2.googleapis.com',
+  tiktokBase: env('TEST_TIKTOK_BASE') || 'https://open.tiktokapis.com',
+  tiktokShortBase: env('TEST_TIKTOK_BASE'),
+  voiceboxBase: env('TEST_VOICEBOX_BASE') || 'http://127.0.0.1:17493',
   analyticsBase: env('TEST_GOOGLE_BASE') || 'https://youtubeanalytics.googleapis.com',
 }
 mkdirSync(config.dataDir, { recursive: true })
 mkdirSync(config.uploadFolder, { recursive: true })
+mkdirSync(config.voiceFolder, { recursive: true })
 
 export class AppError extends Error {
   constructor(public code: string, message: string, public status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 502 = 400) { super(message) }

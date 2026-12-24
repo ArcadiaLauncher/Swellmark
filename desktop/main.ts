@@ -1,5 +1,5 @@
 // The desktop app. Its window talks to the server code directly through swellmark://app, with no web server between.
-// A small listener on this computer remains for two things that need one: Google's sign-in reply and the browser extension.
+// A small listener on this computer remains for two things that need one: the sign-in reply from Google or TikTok and the browser extension.
 import './home.ts'
 import { app as desktop, BrowserWindow, dialog, Menu, nativeTheme, protocol, screen, session, shell } from 'electron'
 import { serve } from '@hono/node-server'
@@ -10,6 +10,7 @@ import { format } from 'node:util'
 import { app as server } from '../server/app.ts'
 import { config, ENV_FILE, forgetEnvFile, HOME, ROOT } from '../server/config.ts'
 import { signInUrl } from '../server/google.ts'
+import { tiktokSignInUrl } from '../server/tiktok.ts'
 import { checkForUpdate, installAndReopen, startUpdates, update } from './update.ts'
 
 const APP = 'swellmark://app'
@@ -30,6 +31,7 @@ function openKeys() {
 }
 const ACTIONS: Record<string, () => void> = {
   '/api/desktop/videos': () => void shell.openPath(config.uploadFolder),
+  '/api/desktop/voiceovers': () => void shell.openPath(config.voiceFolder),
   '/api/desktop/restart': () => { restarting = true; setTimeout(() => win?.close(), 100) },
   '/api/desktop/update': checkForUpdate,
 }
@@ -50,11 +52,11 @@ const page = (title: string, text: string) => new Response(`<!doctype html><html
 async function listen(req: Request): Promise<Response> {
   const url = new URL(req.url)
   if (url.pathname.startsWith('/api/ext/')) return server.fetch(req)
-  if (url.pathname === '/auth/callback') {
+  if (url.pathname === '/auth/callback' || url.pathname === '/auth/tiktok/callback') {
     const to = (await server.fetch(req)).headers.get('location')
     if (!to) return new Response('Not allowed', { status: 403 })
     show(); void win?.loadURL(APP + to)
-    return to.includes('google_error') ? page('Sign-in did not finish', 'Swellmark shows what went wrong. You can close this tab.') : page('You are signed in', 'Go back to Swellmark. You can close this tab.')
+    return to.includes('_error=') ? page('Sign-in did not finish', 'Swellmark shows what went wrong. You can close this tab.') : page('You are signed in', 'Go back to Swellmark. You can close this tab.')
   }
   // Links in the extension's panel. Only a real click counts, so a website cannot steer the app by itself.
   if (req.method === 'GET' && req.headers.get('host') === LOCAL && req.headers.get('sec-fetch-user') === '?1' && /^\/(video|channel|keywords|settings)(\/|$)/.test(url.pathname)) {
@@ -101,10 +103,11 @@ function createWindow() {
   w.webContents.on('will-navigate', (e) => {
     const url = new URL(e.url)
     if (url.protocol !== 'swellmark:') { e.preventDefault(); outside(e.url); return }
-    if (url.pathname !== '/auth/google') return
-    // Google only allows signing in from a real browser, not from a window inside an app.
+    const site = { '/auth/google': 'google', '/auth/tiktok': 'tiktok' }[url.pathname]
+    if (!site) return
+    // Google only allows signing in from a real browser, not from a window inside an app. TikTok gets the same.
     e.preventDefault()
-    try { outside(signInUrl()) } catch (err) { void w.loadURL(`${APP}/settings?google_error=${encodeURIComponent((err as Error).message)}`) }
+    try { outside(site === 'google' ? signInUrl() : tiktokSignInUrl()) } catch (err) { void w.loadURL(`${APP}/settings?${site}_error=${encodeURIComponent((err as Error).message)}`) }
   })
   w.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' } })
   w.webContents.on('context-menu', (_e, p) => {

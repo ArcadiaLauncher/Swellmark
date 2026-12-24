@@ -2,14 +2,16 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { checklist } from '../shared/metrics.ts'
+import { checklist, TIKTOK_PIECE } from '../shared/metrics.ts'
 import { coach, coachInput, critique, helper, helperInput } from './ai.ts'
 import { AppError, config, ROOT } from './config.ts'
 import { demoAvatar, demoSource, demoThumb } from './demo.ts'
 import { disconnect, finishSignIn, signInUrl } from './google.ts'
 import { saveKeys } from './keys.ts'
 import * as s from './service.ts'
+import { checkDraft, disconnectTikTok, dropTikTok, finishTikTokSignIn, savedTikToks, saveTikTok, sendPiece, startDraft, tiktokDrafts, tiktokSignInUrl } from './tiktok.ts'
 import { checkUpload, CHUNK, listUploads, parseDetails, sendChunk, setThumbnail, setVisibility, startUpload } from './uploads.ts'
+import { checkVoiceover, deleteVoiceover, getPack, readVoiceover, startVoiceover, voiceState } from './voice.ts'
 
 export const app = new Hono()
 const DIST = path.join(ROOT, 'dist')
@@ -30,7 +32,7 @@ app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'same-origin')
   c.header('X-Frame-Options', 'DENY')
-  if (!p.startsWith('/demo/')) c.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+  if (!p.startsWith('/demo/')) c.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 })
 app.onError((e, c) => {
   if (e instanceof AppError) return c.json({ error: { code: e.code, message: e.message } }, e.status)
@@ -100,9 +102,30 @@ app.post('/api/videos/:id/visibility', async (c) => {
   return c.json({ ok: true })
 })
 
+// --- TikTok ---
+app.get('/api/tiktok/saved', (c) => c.json(savedTikToks()))
+app.post('/api/tiktok/saved', async (c) => { const b = z.object({ link: z.string().max(1000), note: z.string().max(500).optional() }).parse(await body(c)); return c.json(await saveTikTok(b.link, b.note)) })
+app.delete('/api/tiktok/saved', (c) => { dropTikTok(q(c, 'id')); return c.json({ ok: true }) })
+app.get('/api/tiktok/drafts', (c) => c.json(tiktokDrafts()))
+app.post('/api/tiktok/drafts', async (c) => c.json(await startDraft(z.object({ name: z.string().min(1), size: z.number().int().nonnegative() }).parse(await body(c)))))
+app.get('/api/tiktok/drafts/:id', async (c) => c.json(await checkDraft(c.req.param('id'))))
+app.put('/api/tiktok/drafts/:id', async (c) => {
+  if (Number(c.req.header('content-length') ?? 0) > 2 * TIKTOK_PIECE) throw new AppError('bad_chunk', 'That piece of the file is too large.')
+  return c.json(await sendPiece(c.req.param('id'), Number(q(c, 'start')), new Uint8Array(await c.req.arrayBuffer())))
+})
+app.post('/api/tiktok/disconnect', async (c) => { await disconnectTikTok(); return c.json({ ok: true }) })
+
+// --- Voiceovers ---
+app.get('/api/voice', async (c) => c.json(await voiceState()))
+app.post('/api/voice/pack', async (c) => { await getPack(); return c.json({ ok: true }) })
+app.post('/api/voice', async (c) => { const b = z.object({ text: z.string(), voice: z.string().min(1, 'Pick a voice.').max(100) }).parse(await body(c)); return c.json(await startVoiceover(b.text, b.voice)) })
+app.get('/api/voice/jobs/:id', async (c) => c.json(await checkVoiceover(c.req.param('id'))))
+app.get('/api/voice/file', async (c) => c.body(new Uint8Array(await readVoiceover(q(c, 'name'))), 200, { 'Content-Type': 'audio/wav' }))
+app.delete('/api/voice/file', async (c) => { await deleteVoiceover(q(c, 'name')); return c.json({ ok: true }) })
+
 app.get('/api/export', (c) => c.json(s.exportData(), 200, { 'Content-Disposition': 'attachment; filename="swellmark-data.json"' }))
 app.post('/api/google/disconnect', async (c) => { await disconnect(); s.setMyChannel(null); return c.json({ ok: true }) })
-app.post('/api/wipe', async (c) => { await disconnect(); s.wipe(); return c.json({ ok: true }) })
+app.post('/api/wipe', async (c) => { await Promise.all([disconnect(), disconnectTikTok()]); s.wipe(); return c.json({ ok: true }) })
 
 app.get('/auth/google', (c) => c.redirect(signInUrl()))
 app.get('/auth/callback', async (c) => {
@@ -112,6 +135,15 @@ app.get('/auth/callback', async (c) => {
     await s.linkSignedInChannel()
     return c.redirect('/settings?google=connected')
   } catch (e) { return c.redirect(`/settings?google_error=${encodeURIComponent(e instanceof AppError ? e.message : 'Sign-in failed.')}`) }
+})
+
+app.get('/auth/tiktok', (c) => c.redirect(tiktokSignInUrl()))
+app.get('/auth/tiktok/callback', async (c) => {
+  try {
+    if (q(c, 'error')) throw new AppError('tiktok_sign_in', q(c, 'error') === 'access_denied' ? 'TikTok sign-in was cancelled.' : `TikTok refused the sign-in: ${(q(c, 'error_description') || q(c, 'error')).slice(0, 200)}`)
+    await finishTikTokSignIn(q(c, 'code'), q(c, 'state'))
+    return c.redirect('/settings?tiktok=connected')
+  } catch (e) { return c.redirect(`/settings?tiktok_error=${encodeURIComponent(e instanceof AppError ? e.message : 'Sign-in failed.')}`) }
 })
 
 // --- Browser extension ---

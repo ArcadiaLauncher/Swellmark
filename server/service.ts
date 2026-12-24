@@ -8,6 +8,7 @@ import { demoAnalytics } from './demo.ts'
 import { googleConfigured, googleConnected } from './google.ts'
 import { savedKeys } from './keys.ts'
 import { source } from './source.ts'
+import { savedTikToks, tiktokStatus, wipeTikTok } from './tiktok.ts'
 import { liveAnalytics, signedInChannel } from './youtube.ts'
 
 const DAY = 86_400_000
@@ -22,6 +23,7 @@ export async function status(): Promise<Status> {
   return {
     demo: config.demo, scores: config.scores, youtubeKey: Boolean(config.youtubeKey), savedKeys: savedKeys(),
     google: { configured: googleConfigured(), connected: googleConnected(), channelTitle: getSetting('my_title') },
+    tiktok: tiktokStatus(),
     claude: { connected: config.claude, model: config.claudeModel, spentUsd: spentUsd(), limitUsd: config.claudeLimitUsd },
     quota: { search: use('search'), upload: use('upload'), general: use('general') },
     myChannelId: myChannelId(), uploadFolder: config.uploadFolder,
@@ -174,8 +176,8 @@ export async function aiContext(keywordText = ''): Promise<string> {
   return JSON.stringify(out)
 }
 
-export const exportData = () => ({ app: 'Swellmark', version: 1, sample: config.demo, exportedAt: new Date().toISOString(), myChannel: myChannelId(), trackedChannels: trackedIds(), savedKeywords: savedKeywords() })
-export function wipe() { for (const t of ['cache', 'settings', 'tracked', 'keywords', 'snapshots', 'seen_alerts', 'uploads']) db.exec(`DELETE FROM ${t}`) }
+export const exportData = () => ({ app: 'Swellmark', version: 1, sample: config.demo, exportedAt: new Date().toISOString(), myChannel: myChannelId(), trackedChannels: trackedIds(), savedKeywords: savedKeywords(), savedTikToks: savedTikToks() })
+export function wipe() { for (const t of ['cache', 'settings', 'tracked', 'keywords', 'snapshots', 'seen_alerts', 'uploads']) db.exec(`DELETE FROM ${t}`); wipeTikTok() }
 
 if (config.demo && getSetting('seeded') === null) {
   for (const k of ['pantry', 'nightshift', 'lowtide']) db.prepare('INSERT OR IGNORE INTO tracked VALUES (?, ?)').run(`demo-${k}`, Date.now())

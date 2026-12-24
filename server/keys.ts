@@ -5,9 +5,10 @@ import path from 'node:path'
 import { z } from 'zod'
 import { AppError, config, ENV_FILE, ROOT, setOutside } from './config.ts'
 import { checkGoogleClient } from './google.ts'
+import { checkTikTokClient } from './tiktok.ts'
 import { checkYouTubeKey } from './youtube.ts'
 
-const LABELS = { YOUTUBE_API_KEY: 'YouTube API key', GOOGLE_CLIENT_ID: 'Google client ID', GOOGLE_CLIENT_SECRET: 'Google client secret', ANTHROPIC_API_KEY: 'Claude key' }
+const LABELS = { YOUTUBE_API_KEY: 'YouTube API key', GOOGLE_CLIENT_ID: 'Google client ID', GOOGLE_CLIENT_SECRET: 'Google client secret', ANTHROPIC_API_KEY: 'Claude key', TIKTOK_CLIENT_KEY: 'TikTok client key', TIKTOK_CLIENT_SECRET: 'TikTok client secret' }
 type KeyName = keyof typeof LABELS
 
 /** Forgives stray spaces, quotes, and a pasted "NAME=" in front. An empty value removes the key. */
@@ -19,6 +20,8 @@ const input = z.strictObject({
   GOOGLE_CLIENT_ID: key('GOOGLE_CLIENT_ID').refine((v) => v === '' || v.endsWith('.apps.googleusercontent.com'), 'A Google client ID ends in .apps.googleusercontent.com. Check that the ID and secret are not swapped.'),
   GOOGLE_CLIENT_SECRET: key('GOOGLE_CLIENT_SECRET'),
   ANTHROPIC_API_KEY: key('ANTHROPIC_API_KEY'),
+  TIKTOK_CLIENT_KEY: key('TIKTOK_CLIENT_KEY'),
+  TIKTOK_CLIENT_SECRET: key('TIKTOK_CLIENT_SECRET'),
   CLAUDE_MONTHLY_LIMIT_USD: z.string().trim().regex(/^\d{1,5}(\.\d{1,2})?$/, 'Enter the monthly limit as a number of dollars, such as 5.'),
   SCORES_IN_LIVE_MODE: z.enum(['on', 'off']),
 }).partial()
@@ -26,6 +29,7 @@ const input = z.strictObject({
 export const savedKeys = (): Record<KeyName, boolean> => ({
   YOUTUBE_API_KEY: Boolean(config.youtubeKey), GOOGLE_CLIENT_ID: Boolean(config.googleClientId),
   GOOGLE_CLIENT_SECRET: Boolean(config.googleClientSecret), ANTHROPIC_API_KEY: Boolean(config.anthropicKey),
+  TIKTOK_CLIENT_KEY: Boolean(config.tiktokKey), TIKTOK_CLIENT_SECRET: Boolean(config.tiktokSecret),
 })
 
 async function checkClaudeKey(apiKey: string) {
@@ -35,7 +39,7 @@ async function checkClaudeKey(apiKey: string) {
   }
 }
 
-/** Checks new keys with Google or Claude, then writes them. Other lines in the file stay as they are. */
+/** Checks new keys with Google, Claude or TikTok, then writes them. Other lines in the file stay as they are. */
 export async function saveKeys(raw: unknown) {
   const v = input.parse(raw)
   const names = Object.keys(v) as (keyof typeof v)[]
@@ -46,6 +50,12 @@ export async function saveKeys(raw: unknown) {
     const secret = v.GOOGLE_CLIENT_SECRET ?? config.googleClientSecret
     if (Boolean(id) !== Boolean(secret)) throw new AppError('bad_input', 'Google sign-in needs both the client ID and the client secret.')
     if (id) await checkGoogleClient(id, secret)
+  }
+  if (v.TIKTOK_CLIENT_KEY !== undefined || v.TIKTOK_CLIENT_SECRET !== undefined) {
+    const id = v.TIKTOK_CLIENT_KEY ?? config.tiktokKey
+    const secret = v.TIKTOK_CLIENT_SECRET ?? config.tiktokSecret
+    if (Boolean(id) !== Boolean(secret)) throw new AppError('bad_input', 'TikTok needs both the client key and the client secret.')
+    if (id) await checkTikTokClient(id, secret)
   }
   if (v.YOUTUBE_API_KEY) await checkYouTubeKey(v.YOUTUBE_API_KEY)
   if (v.ANTHROPIC_API_KEY) await checkClaudeKey(v.ANTHROPIC_API_KEY)

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+### Added
+- TikTok page: open a TikTok search, and keep the videos worth studying with a note.
+- Post to TikTok: write a caption, open TikTok's upload page, or send the video to your TikTok inbox as a draft.
+- Voiceover page: turns a script into a WAV with Voicebox, a free app on your computer.
+- Eight new tools for Claude: TikTok links, saved videos, drafts and voiceovers.
+
 ## [0.4.0] - 2026-12-24
 
 First public release.

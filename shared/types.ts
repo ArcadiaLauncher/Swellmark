@@ -118,8 +118,9 @@ export interface Status {
   scores: boolean
   youtubeKey: boolean
   /** Which keys are filled in. Never the keys themselves. */
-  savedKeys: Record<'YOUTUBE_API_KEY' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'ANTHROPIC_API_KEY', boolean>
+  savedKeys: Record<'YOUTUBE_API_KEY' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'ANTHROPIC_API_KEY' | 'TIKTOK_CLIENT_KEY' | 'TIKTOK_CLIENT_SECRET', boolean>
   google: { configured: boolean; connected: boolean; channelTitle: string | null }
+  tiktok: { configured: boolean; connected: boolean; name: string | null }
   claude: { connected: boolean; model: string; spentUsd: number; limitUsd: number }
   quota: { search: Usage; upload: Usage; general: Usage }
   myChannelId: string | null
@@ -132,3 +133,21 @@ export interface Status {
 /** The installed app's own version and any newer one it found. */
 export interface Update { version: string; state: 'off' | 'checking' | 'current' | 'downloading' | 'ready' | 'failed'; next: string | null; percent: number }
 export interface Usage { used: number; limit: number }
+
+export interface SavedTikTok { id: string; author: string; url: string; note: string; savedAt: string }
+/** A video sent to the user's TikTok inbox. They finish and post it in the TikTok app. */
+export interface TikTokDraft {
+  id: string
+  fileName: string
+  size: number
+  received: number
+  piece: number
+  count: number
+  status: 'uploading' | 'processing' | 'in_inbox' | 'failed'
+  error: string | null
+  createdAt: string
+}
+
+export interface Voice { id: string; name: string; about: string; needsPack: boolean }
+export interface Voiceover { name: string; size: number; at: string }
+export interface VoiceState { open: boolean; pack: 'ready' | 'downloading' | 'missing'; voices: Voice[]; files: Voiceover[]; folder: string }

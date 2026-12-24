@@ -1,6 +1,6 @@
 import '@fontsource-variable/schibsted-grotesk'
 import './styles.css'
-import { AudioWaveform, BadgeCheck, Clock, Compass, Flame, Gauge, Image, MessageCircle, Menu, PenLine, Search, Settings as Cog, Upload, Users, X, type LucideIcon } from 'lucide-react'
+import { AudioWaveform, BadgeCheck, Clock, Compass, Flame, Gauge, Image, MessageCircle, Menu, Mic, Music2, PenLine, Search, Send, Settings as Cog, Upload, Users, X, type LucideIcon } from 'lucide-react'
 import { Component, StrictMode, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Status } from '../../shared/types.ts'
@@ -11,12 +11,14 @@ import { Audit, Overview, Timing } from './pages/mine.tsx'
 import { Channel, Channels, Keywords, Standouts, Trending, VideoPage } from './pages/research.tsx'
 import { Coach, Thumbnail, Workshop } from './pages/make.tsx'
 import { UploadPage } from './pages/upload.tsx'
+import { TikTokFind, TikTokPost } from './pages/tiktok.tsx'
+import { VoicePage } from './pages/voice.tsx'
 import { About, Settings } from './pages/settings.tsx'
 
 const NAV: { group: string; items: [string, string, LucideIcon][] }[] = [
   { group: 'My channel', items: [['/', 'Overview', Gauge], ['/audit', 'Audit', BadgeCheck], ['/timing', 'Best time', Clock]] },
-  { group: 'Find', items: [['/keywords', 'Keywords', Search], ['/standouts', 'Standouts', AudioWaveform], ['/trending', 'Trending', Flame], ['/channels', 'Channels', Users]] },
-  { group: 'Make', items: [['/workshop', 'Workshop', PenLine], ['/thumbnail', 'Thumbnail', Image], ['/upload', 'Upload', Upload], ['/coach', 'Coach', MessageCircle]] },
+  { group: 'Find', items: [['/keywords', 'Keywords', Search], ['/standouts', 'Standouts', AudioWaveform], ['/trending', 'Trending', Flame], ['/channels', 'Channels', Users], ['/tiktok', 'TikTok', Music2]] },
+  { group: 'Make', items: [['/workshop', 'Workshop', PenLine], ['/voiceover', 'Voiceover', Mic], ['/thumbnail', 'Thumbnail', Image], ['/upload', 'Upload', Upload], ['/tiktok/post', 'Post to TikTok', Send], ['/coach', 'Coach', MessageCircle]] },
 ]
 const TABS: [string, string, LucideIcon][] = [['/', 'Overview', Gauge], ['/keywords', 'Keywords', Search], ['/upload', 'Upload', Upload], ['/coach', 'Coach', MessageCircle]]
 
@@ -62,6 +64,9 @@ function route(url: URL): [ReactNode, string] {
     case '/channels': return [<Channels />, 'Channels']
     case '/workshop': return [<Workshop topic={url.searchParams.get('topic') ?? ''} />, 'Workshop']
     case '/thumbnail': return [<Thumbnail />, 'Thumbnail']
+    case '/voiceover': return [<VoicePage />, 'Voiceover']
+    case '/tiktok': return [<TikTokFind />, 'TikTok']
+    case '/tiktok/post': return [<TikTokPost />, 'Post to TikTok']
     case '/upload': return [<UploadPage />, 'Upload']
     case '/coach': return [<Coach />, 'Coach']
     case '/settings': return [<Settings />, 'Settings']
@@ -87,7 +92,7 @@ function App() {
       <main id="main" tabIndex={-1}>
         {error ? <Problem error={error} retry={reload} /> : status ? <StatusContext value={{ status, reload }}><Guard at={url.href}>{view}</Guard></StatusContext> : <Loading />}
       </main>
-      <footer>{status && !status.demo && 'Video and channel data from YouTube. '}Swellmark is independent and not made or endorsed by YouTube. <Link to="/about">About and privacy</Link></footer>
+      <footer>{status && !status.demo && 'Video and channel data from YouTube. '}Swellmark is independent and not made or endorsed by YouTube or TikTok. <Link to="/about">About and privacy</Link></footer>
     </div>
     <nav className="tabbar" aria-label="Quick">{TABS.map(([to, label, Icon]) => <Link key={to} to={to} aria-current={url.pathname === to ? 'page' : undefined}><Icon aria-hidden />{label}</Link>)}<button onClick={() => sheet.current?.showModal()}><Menu aria-hidden />More</button></nav>
     <dialog ref={sheet} className="sheet" aria-label="All pages" onClick={(e) => { if (e.target === e.currentTarget) sheet.current?.close() }}><div><button className="icon" aria-label="Close" onClick={() => sheet.current?.close()}><X aria-hidden /></button><NavLinks path={url.pathname} onGo={() => sheet.current?.close()} /></div></dialog>

@@ -3,6 +3,7 @@ dist/
 desktop-dist/
 release/
 data/
+voiceovers/
 videos/*
 !videos/README.md
 .env
