@@ -8,6 +8,7 @@ import { AppError, config, ROOT } from './config.ts'
 import { demoAvatar, demoSource, demoThumb } from './demo.ts'
 import { disconnect, finishSignIn, signInUrl } from './google.ts'
 import { saveKeys } from './keys.ts'
+import { qwenState } from './qwen.ts'
 import * as s from './service.ts'
 import { checkDraft, disconnectTikTok, dropTikTok, finishTikTokSignIn, savedTikToks, saveTikTok, sendPiece, startDraft, tiktokDrafts, tiktokSignInUrl } from './tiktok.ts'
 import { checkUpload, CHUNK, listUploads, parseDetails, sendChunk, setThumbnail, setVisibility, startUpload } from './uploads.ts'
@@ -66,6 +67,7 @@ app.get('/api/audit', async (c) => c.json(await s.auditOf(q(c, 'id') || undefine
 app.get('/api/timing', async (c) => c.json(await s.timing(q(c, 'tz') || 'UTC', q(c, 'id') || undefined)))
 app.post('/api/checklist', async (c) => c.json(checklist(z.object({ title: z.string(), description: z.string(), tags: z.array(z.string()), isShort: z.boolean().optional(), keyword: z.string().optional() }).parse(await body(c)))))
 
+app.get('/api/qwen', async (c) => c.json(await qwenState()))
 app.post('/api/ai/helper', async (c) => { const i = helperInput.parse(await body(c)); return c.json(await helper(i, await s.aiContext(i.keyword))) })
 app.post('/api/ai/thumbnail', async (c) => {
   const i = z.object({ image: z.string().max(7_000_000, 'That picture is too large to review.'), type: z.enum(['image/jpeg', 'image/png', 'image/webp']), title: z.string().max(200) }).parse(await body(c))

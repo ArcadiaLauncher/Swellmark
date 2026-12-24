@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { checklist } from '../../../shared/metrics.ts'
+import type { QwenState } from '../../../shared/types.ts'
 import { setDraft, splitTags, useDraft } from '../draft.ts'
-import { api, ApiError, bytes, go, useAction } from '../lib.ts'
+import { api, ApiError, bytes, go, useAction, useApi } from '../lib.ts'
 import { ChecklistView, Copy, Empty, Link, Page, Problem, Section, Tabs, useStatus } from '../ui.tsx'
 
 type Kind = 'ideas' | 'titles' | 'description' | 'tags' | 'script'
@@ -14,13 +15,24 @@ export function ClaudeNote() {
   return <p className="meta">{demo ? 'Claude is not connected, so answers here are templates. ' : 'Claude is not connected. '}<Link to="/settings#claude">Connect it</Link></p>
 }
 
+function WorkshopNote({ busy }: { busy: boolean }) {
+  const { status } = useStatus()
+  const { data, reload } = useApi<QwenState>(status.workshopAi === 'qwen' ? '/api/qwen' : null)
+  useEffect(() => { reload(); if (!busy) return; const t = setInterval(reload, 3000); return () => clearInterval(t) }, [busy, reload])
+  if (status.workshopAi === 'claude') return <ClaudeNote />
+  if (!data) return <p className="meta">Uses Qwen on this computer.</p>
+  if (data.state === 'missing' || data.state === 'no_model') return <p className="meta">{data.state === 'missing' ? 'Qwen is not set up' : 'Ollama has no Qwen model yet'}{status.demo && data.state === 'missing' ? ', so answers here are templates. ' : '. '}<Link to="/settings#workshop">Set it up</Link></p>
+  if (busy) return <p className="meta" role="status">{data.loaded ? 'Qwen is writing.' : 'Loading Qwen. From a hard disk this can take a few minutes. After that it answers faster.'}</p>
+  return <p className="meta">Uses Qwen on this computer. Free, and nothing is sent to the internet.{!data.loaded && ' The first answer takes longer while the model loads.'}</p>
+}
+
 export function Workshop({ topic }: { topic: string }) {
   const d = useDraft()
   const [kind, setKind] = useState<Kind>('titles')
   const [minutes, setMinutes] = useState(8)
   const [out, setOut] = useState<Partial<Record<Kind, Result>>>({})
   useEffect(() => { if (topic) setDraft({ topic, keyword: topic }) }, [topic])
-  const { reload } = useStatus()
+  const { status, reload } = useStatus()
   const ask = useAction(async () => {
     const r = await api<Result>('/api/ai/helper', { json: { kind, topic: d.topic || (kind === 'ideas' ? 'Anything that fits my channel' : ''), keyword: d.keyword, audience: d.audience, minutes } })
     setOut((o) => ({ ...o, [kind]: r })); reload()
@@ -36,11 +48,12 @@ export function Workshop({ topic }: { topic: string }) {
             <div className="two"><label>Main keyword <small>optional</small><input value={d.keyword} maxLength={100} onChange={(e) => setDraft({ keyword: e.target.value })} /></label><label>Who it is for <small>optional</small><input value={d.audience} maxLength={300} onChange={(e) => setDraft({ audience: e.target.value })} /></label></div>
             <Tabs label="What to write" value={kind} options={KINDS} onChange={setKind} />
             {kind === 'script' && <label>Length in minutes<input type="number" min={1} max={60} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} /></label>}
-            <button className="button primary" disabled={ask.busy}>{ask.busy ? 'Writing' : `Write ${KINDS.find(([k]) => k === kind)![1].toLowerCase()}`}</button><ClaudeNote />
+            <button className="button primary" disabled={ask.busy}>{ask.busy ? 'Writing' : `Write ${KINDS.find(([k]) => k === kind)![1].toLowerCase()}`}</button><WorkshopNote busy={ask.busy} />
           </form>
         </Section>
         {ask.error && <Problem error={ask.error} />}
-        {r && <Section title={KINDS.find(([k]) => k === kind)![1]} aside={r.sample ? <span className="tag">Template, not from Claude</span> : undefined}>
+        {r && <Section title={KINDS.find(([k]) => k === kind)![1]} aside={r.sample ? <span className="tag">Template, not a real answer</span> : undefined}>
+          {status.workshopAi === 'qwen' && !r.sample && <p className="meta">Check it before you use it. Qwen can make up details{kind === 'script' && ', and long scripts come out shorter than you asked'}.</p>}
           {r.items.length > 0 && <ul className="picks">{r.items.map((i) => <li key={i.text}><div><strong>{i.text}</strong><p className="meta">{i.why}</p></div><button className="button small" onClick={() => setDraft(kind === 'ideas' ? { topic: i.text, title: i.text } : { title: i.text })}>Use</button></li>)}</ul>}
           {r.text && <><p className="prose tall">{r.text}</p><div className="actions"><Copy text={r.text} /><button className="button small" onClick={() => setDraft(kind === 'script' ? { script: r.text } : { description: r.text })}>{kind === 'script' ? 'Keep' : 'Use'}</button></div></>}
           {r.tags.length > 0 && <><div className="chips">{r.tags.map((t) => <span key={t}>{t}</span>)}</div><div className="actions"><Copy text={r.tags.join(', ')} /><button className="button small" onClick={() => setDraft({ tags: r.tags.join(', ') })}>Use</button></div></>}

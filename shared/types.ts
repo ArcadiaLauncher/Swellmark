@@ -122,6 +122,7 @@ export interface Status {
   /** project is the number of the user's Google Cloud project, for links that open the right one. */
   google: { configured: boolean; connected: boolean; channelTitle: string | null; project: string | null }
   tiktok: { configured: boolean; connected: boolean; name: string | null }
+  workshopAi: 'qwen' | 'claude'
   claude: { connected: boolean; model: string; spentUsd: number; limitUsd: number }
   quota: { search: Usage; upload: Usage; general: Usage }
   myChannelId: string | null
@@ -131,6 +132,8 @@ export interface Status {
   port: number
   claudeCommand: string | null
 }
+/** closed: Ollama is installed but not running, so it is started when needed. */
+export interface QwenState { state: 'ready' | 'closed' | 'no_model' | 'missing'; model: string | null; loaded: boolean }
 /** How picking up a copied or downloaded key is going. Never the key itself. */
 export interface Catch { state: 'off' | 'waiting' | 'checking' | 'saved' | 'failed'; want: 'google' | 'youtube' | 'claude' | null; message: string | null }
 /** The installed app's own version and any newer one it found. */

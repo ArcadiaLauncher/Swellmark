@@ -24,6 +24,7 @@ const input = z.strictObject({
   TIKTOK_CLIENT_SECRET: key('TIKTOK_CLIENT_SECRET'),
   CLAUDE_MONTHLY_LIMIT_USD: z.string().trim().regex(/^\d{1,5}(\.\d{1,2})?$/, 'Enter the monthly limit as a number of dollars, such as 5.'),
   SCORES_IN_LIVE_MODE: z.enum(['on', 'off']),
+  WORKSHOP_AI: z.enum(['qwen', 'claude']),
 }).partial()
 
 export const savedKeys = (): Record<KeyName, boolean> => ({

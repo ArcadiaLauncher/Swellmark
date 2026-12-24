@@ -5,7 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { temp } from './helpers.ts'
 
 const env = { SWELLMARK_NO_ENV_FILE: '1', DEMO_MODE: 'on', DATA_DIR: temp(), UPLOAD_FOLDER: temp(), VOICE_FOLDER: temp() }
-Object.assign(process.env, env)
+Object.assign(process.env, env, { TEST_OLLAMA_BASE: 'http://127.0.0.1:9' }) // no Ollama: the workshop shows templates
 const { app } = await import('../server/app.ts')
 const req = (p: string, init: RequestInit = {}) => app.request(`http://localhost:4310${p}`, { ...init, headers: { host: 'localhost:4310' } })
 const get = async (p: string) => { const r = await req(p); assert.equal(r.status, 200, p); return r.json() as Promise<any> }

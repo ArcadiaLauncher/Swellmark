@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+### Added
+- The workshop can write with Qwen, a free model that runs on your own computer through Ollama. Swellmark starts Ollama when it is needed.
+
+### Changed
+- The workshop uses Qwen unless you choose Claude in Settings.
+
 ## [0.6.1] - 2026-12-24
 
 ### Fixed

@@ -4,6 +4,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
 import { AppError, config } from './config.ts'
 import { addUsage, pacificDay, usedOn } from './db.ts'
+import { askQwen, qwenState } from './qwen.ts'
 
 const month = () => pacificDay().slice(0, 7)
 export const spentUsd = () => usedOn(month(), 'claude_usd')
@@ -55,21 +56,40 @@ const TASKS = {
   script: { shape: textShape, ask: (i: HelperInput) => `Write a script for a video of about ${i.minutes} minutes at 150 spoken words a minute. Use short section headings in capitals, spoken lines as plain text, and [square brackets] for what is on screen. Open with the result or the question, not a greeting.` },
 }
 
+/** Qwen is smaller and needs the shape and length spelled out. */
+const FOR_QWEN: Partial<Record<HelperInput['kind'], (i: HelperInput) => string>> = {
+  description: () => `\n\nWrite at least 120 words before the chapters: two opening lines, then two full paragraphs about what happens and who will enjoy it. Do not invent results or facts that are not in the topic.`,
+  script: (i) => `\n\nThe spoken words matter most: write about ${Math.round(i.minutes * 150)} of them, in full natural sentences, the way a person talks to a friend. Never write spoken lines in capitals. Give every section several sentences of speech and at most two short screen notes. Do not invent results or facts that are not in the topic; where the creator must fill something in, write (your detail here). Follow this layout exactly, with line breaks:
+
+THE RESULT
+[Finished cake on the table]
+This cake took me three tries, and the first one caught fire. Today I will show you the one step I kept getting wrong, so you can skip straight to the version that works.
+
+THE PLAN
+[Ingredients in a row]
+I only let myself use five ingredients. That sounds easy until you find out which one I forgot.`,
+}
+
 export async function helper(input: HelperInput, context: string): Promise<HelperResult> {
+  const task = TASKS[input.kind]
+  const prompt = `${task.ask(input)}\n\nVideo or topic:\n<data>${input.topic}</data>\nMain keyword: <data>${input.keyword || 'none'}</data>\nAudience: <data>${input.audience || 'not given'}</data>\n\nChannel and search context:\n<data>${context}</data>`
+  const result = (out: Partial<HelperResult>): HelperResult => ({ items: out.items ?? [], text: out.text ?? '', tags: out.tags ?? [], sample: false })
+  if (config.workshopAi === 'qwen') {
+    if (config.demo && (await qwenState()).state === 'missing') return sampleHelper(input)
+    return result(await askQwen<Partial<HelperResult>>(task.shape, HOUSE, prompt + (FOR_QWEN[input.kind]?.(input) ?? '')))
+  }
   if (!config.claude && config.demo) return sampleHelper(input)
   ready()
-  const task = TASKS[input.kind]
   try {
     const res = await client().beta.messages.parse({
       model: config.claudeModel, max_tokens: 16_000, ...FALLBACK, system: HOUSE,
       output_config: { effort: input.kind === 'script' || input.kind === 'ideas' ? 'medium' : 'low', format: betaZodOutputFormat(task.shape) },
-      messages: [{ role: 'user', content: `${task.ask(input)}\n\nVideo or topic:\n<data>${input.topic}</data>\nMain keyword: <data>${input.keyword || 'none'}</data>\nAudience: <data>${input.audience || 'not given'}</data>\n\nChannel and search context:\n<data>${context}</data>` }],
+      messages: [{ role: 'user', content: prompt }],
     })
     record(res.usage)
     if (res.stop_reason === 'refusal') throw new AppError('claude_refused', 'Claude declined this request. Try describing the video differently.')
     if (res.stop_reason !== 'end_turn' || !res.parsed_output) throw new AppError('claude', 'Claude did not finish the answer. Try again.', 502)
-    const out = res.parsed_output as Partial<HelperResult>
-    return { items: out.items ?? [], text: out.text ?? '', tags: out.tags ?? [], sample: false }
+    return result(res.parsed_output)
   } catch (e) { return explain(e) }
 }
 
@@ -119,7 +139,7 @@ function sampleHelper(i: HelperInput): HelperResult {
   const T = t.charAt(0).toUpperCase() + t.slice(1)
   const none = { items: [], text: '', tags: [], sample: true }
   switch (i.kind) {
-    case 'ideas': return { ...none, items: [`${T}: the first hour`, `I rebuilt ${t} with one rule`, `What ${t} gets wrong`, `${T} for people who hate tutorials`, `Three ${t} ideas, one weekend`].map((text) => ({ text, why: 'Filled in from a template. Connect Claude for ideas based on your numbers.' })) }
+    case 'ideas': return { ...none, items: [`${T}: the first hour`, `I rebuilt ${t} with one rule`, `What ${t} gets wrong`, `${T} for people who hate tutorials`, `Three ${t} ideas, one weekend`].map((text) => ({ text, why: 'Filled in from a template. Set up Qwen or Claude for ideas based on your numbers.' })) }
     case 'titles': return { ...none, items: [`${T}, from zero to working`, `The ${t} mistake I kept making`, `I tried ${t} for a week`, `${T}: do this part first`, `Why my ${t} finally works`].map((text) => ({ text, why: 'Template title.' })) }
     case 'description': return { ...none, text: `${T}, from the first try to the finished version.\n\nThis is a template, not a real answer. It shows the shape of a good description: what the viewer gets, who it is for, and where to jump to.\n\nChapters\n0:00 The result\n0:40 The plan\n3:10 What went wrong\n6:30 The fix\n\n#${t.replace(/[^\p{L}\p{N}]/gu, '')}` }
     case 'tags': return { ...none, tags: [t, `${t} tutorial`, `${t} for beginners`, `how to ${t}`, `${t} tips`, `${t} guide`].map((x) => x.toLowerCase()) }

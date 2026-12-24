@@ -51,7 +51,7 @@ There are two separate ways to use Claude.
 
 **From the Claude app or Claude Code (uses your normal Claude plan).** Claude can research keywords, audit channels and upload videos for you. See "Connect Claude" below.
 
-**Inside Swellmark (paid by use).** The workshop, coach and thumbnail review need a [Claude Console](https://platform.claude.com/) account, which is billed separately. In Settings press **Open Claude's key page**, create a key and copy it, or run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and set `CLAUDE_AUTH=profile` in `.env.local` (**File > Open keys file**). It uses Claude Opus 5.6 at $4 per million tokens in and $20 out, only when you press a button. It stops at the monthly limit in Settings (default $5), by Swellmark's own estimate. Set a limit in the Console too.
+**Inside Swellmark (paid by use).** The coach and thumbnail review, and the workshop if you choose Claude for it, need a [Claude Console](https://platform.claude.com/) account, which is billed separately. In Settings press **Open Claude's key page**, create a key and copy it, or run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and set `CLAUDE_AUTH=profile` in `.env.local` (**File > Open keys file**). It uses Claude Opus 5.6 at $4 per million tokens in and $20 out, only when you press a button. It stops at the monthly limit in Settings (default $5), by Swellmark's own estimate. Set a limit in the Console too.
 
 ### 4. TikTok drafts (free, optional)
 
@@ -63,6 +63,10 @@ Searching TikTok, saving videos and posting on TikTok's own page need no keys. K
 4. Paste the client key and client secret into Settings, press **Save**, then press **Sign in with TikTok**.
 
 TikTok does not approve apps that only post to your own account, so stay in the Sandbox. TikTok decides what a Sandbox may send.
+
+## Workshop with Qwen
+
+The workshop writes ideas, titles, descriptions, tags and scripts with Qwen, which runs on your own PC through [Ollama](https://ollama.com/download). It is free and private. Install Ollama, run `ollama pull qwen3:14b` once (about 9 GB), and Swellmark finds it and starts Ollama when needed. To use Claude instead, choose it under **Settings > Workshop**.
 
 ## Voiceovers
 
@@ -131,7 +135,7 @@ To release: raise the version in `package.json`, `package-lock.json` and `server
 | `server/` | Local server, YouTube, TikTok, uploads, voiceovers, Claude, and `mcp.ts` for the Claude connection |
 | `web/` | The app's screens |
 | `extension/` | The browser extension |
-| `tests/` | Tests, using stand-ins for Google, Claude, TikTok and Voicebox |
+| `tests/` | Tests, using stand-ins for Google, Claude, TikTok, Ollama and Voicebox |
 | `data/` | Data from the browser version. Ignored by git. |
 
 Credits are in [CREDITS.md](CREDITS.md). Known gaps are in [docs/known-issues.md](docs/known-issues.md).

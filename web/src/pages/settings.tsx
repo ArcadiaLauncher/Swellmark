@@ -1,8 +1,8 @@
 import { ArrowUpRight, Check, CircleDashed } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { api, ApiError, full, go, useAction, useUrl } from '../lib.ts'
+import { api, ApiError, full, go, useAction, useApi, useUrl } from '../lib.ts'
 import { complete, findKeys, type Wanted } from '../../../shared/keys.ts'
-import type { Catch, Status } from '../../../shared/types.ts'
+import type { Catch, QwenState, Status } from '../../../shared/types.ts'
 import { getTheme, setTheme, type Theme } from '../theme.ts'
 import { Copy, Page, Problem, Section, Tabs, useStatus } from '../ui.tsx'
 import { Updates } from '../update.tsx'
@@ -12,7 +12,7 @@ const State = ({ on, yes, no }: { on: boolean; yes: string; no: string }) => <sp
 const Out = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>
 
 type Name = keyof Status['savedKeys']
-type Values = Partial<Record<Name | 'CLAUDE_MONTHLY_LIMIT_USD' | 'SCORES_IN_LIVE_MODE', string>>
+type Values = Partial<Record<Name | 'CLAUDE_MONTHLY_LIMIT_USD' | 'SCORES_IN_LIVE_MODE' | 'WORKSHOP_AI', string>>
 type Save = (v: Values) => Promise<void>
 
 function KeyForm({ fields, typed, type, save, savedKeys }: { fields: [Name, string][]; typed: Values; type: (k: Name, v: string) => void; save: Save; savedKeys: Status['savedKeys'] }) {
@@ -35,6 +35,21 @@ function Limit({ now, save }: { now: number; save: Save }) {
     <button className="button" disabled={send.busy || v === String(now)}>Save limit</button>
     {send.error && <p className="field-error" role="alert">{send.error.message}</p>}
   </form>
+}
+/** Who writes in the workshop: Qwen on this computer, or Claude over the internet. */
+function WorkshopAi({ now, save }: { now: Status['workshopAi']; save: Save }) {
+  const { data, error, reload } = useApi<QwenState>('/api/qwen')
+  const send = useAction(save)
+  const [pick, set] = useState(now)
+  return <>
+    <Tabs label="Who writes in the workshop" value={pick} options={[['qwen', 'Qwen'], ['claude', 'Claude']]} onChange={set} />
+    <p>{pick === 'qwen' ? 'Qwen runs on this computer through Ollama. It is free and nothing is sent to the internet.' : 'Claude needs a Claude key, costs money per answer and counts toward your monthly limit.'}</p>
+    {pick === 'qwen' && data && <p role="status">{{ ready: `Ready, using ${data.model}.`, closed: 'Ollama is installed. Swellmark starts it when you need it.', no_model: 'Ollama is open but has no Qwen model.', missing: 'Ollama is not installed.' }[data.state]}</p>}
+    {pick === 'qwen' && (data?.state === 'missing' || data?.state === 'no_model') && <><ol className="steps">{data.state === 'missing' && <li>Install <Out href="https://ollama.com/download">Ollama</Out> and open it.</li>}<li>In PowerShell, run <code>ollama pull qwen3:14b</code> <Copy text="ollama pull qwen3:14b" /> once. It is about 9 GB. With less than 12 GB of graphics memory, use <code>qwen3:8b</code>.</li></ol><button className="button small" onClick={reload}>Check again</button></>}
+    {error && <Problem error={error} />}
+    {pick !== now && <button className="button primary" disabled={send.busy} onClick={() => send.run({ WORKSHOP_AI: pick })}>Use {pick === 'qwen' ? 'Qwen' : 'Claude'}</button>}
+    {send.error && <p className="field-error" role="alert">{send.error.message}</p>}
+  </>
 }
 function Scores({ on, demo, save }: { on: boolean; demo: boolean; save: Save }) {
   const [sure, setSure] = useState(false)
@@ -142,9 +157,10 @@ export function Settings() {
       <KeyForm {...boxes} fields={[['TIKTOK_CLIENT_KEY', 'Client key'], ['TIKTOK_CLIENT_SECRET', 'Client secret']]} />
       {s.tiktok.connected ? <button className="button" disabled={offTikTok.busy} onClick={() => offTikTok.run()}>Disconnect</button> : s.tiktok.configured ? <a className="button primary" href="/auth/tiktok">Sign in with TikTok</a> : null}{offTikTok.error && <Problem error={offTikTok.error} />}
     </Section>
+    <Section title="Workshop" aside={<span className="meta">{s.workshopAi === 'qwen' ? 'Uses Qwen' : 'Uses Claude'}</span>}><div id="workshop" /><WorkshopAi now={s.workshopAi} save={save} /></Section>
     <Section title="Claude" aside={<State on={s.claude.connected} yes="Connected" no="Not connected" />}><div id="claude" />
       <h3>In the Claude app</h3><p>Ask Claude to research, audit or upload for you, using your normal Claude plan. {s.claudeCommand ? 'To connect Claude Code, run this once in PowerShell:' : 'The README has the one-time setup.'}</p>{s.claudeCommand && <p><code>{s.claudeCommand}</code></p>}<p>Put videos Claude may upload in:</p><p><code>{s.uploadFolder}</code></p>{s.desktop && <button className="button" onClick={() => videos.run()}>Open videos folder</button>}
-      <h3>Inside Swellmark</h3><p>Workshop, the coach and thumbnail reviews use a <Out href="https://platform.claude.com/">Claude Console</Out> key, billed separately from a Claude plan. Claude runs only when you press a button.</p>
+      <h3>Inside Swellmark</h3><p>The coach and thumbnail reviews, and the workshop if you choose Claude for it, use a <Out href="https://platform.claude.com/">Claude Console</Out> key, billed separately from a Claude plan. Claude runs only when you press a button.</p>
       <p>Press <b>Create key</b> there and copy it.{s.desktop && ' Swellmark picks it up by itself.'}</p>
       <GetKey want="claude" desktop={s.desktop} href="https://platform.claude.com/settings/keys" label="Open Claude’s key page" waiting="Waiting for you to copy the key…" onSaved={afterSave} />
       <KeyForm {...boxes} fields={[['ANTHROPIC_API_KEY', 'Claude key']]} />
@@ -168,7 +184,7 @@ export function About() {
     <Section title="YouTube"><p>Swellmark uses YouTube API Services. By using it with real data you agree to the <Out href="https://www.youtube.com/t/terms">YouTube Terms of Service</Out>, and the <Out href="https://policies.google.com/privacy">Google Privacy Policy</Out> applies. Swellmark is independent and is not made or endorsed by YouTube.</p></Section>
     <Section title="TikTok"><p>Searches open on TikTok’s own site. If you connect TikTok, Swellmark can see your display name and send drafts to your inbox. It cannot post for you or read your messages. TikTok’s <Out href="https://www.tiktok.com/legal/terms-of-service">terms</Out> and <Out href="https://www.tiktok.com/legal/privacy-policy">privacy policy</Out> apply.</p></Section>
     <Section title="What is stored, and where"><ul className="plain"><li>Tracked channels, saved keywords, saved TikToks, recent answers from YouTube and your Google and TikTok sign-ins are kept in the <code>data</code> folder on this computer.</li><li>YouTube statistics are deleted after 30 days.</li><li>Your Google sign-in lets Swellmark read your channel’s statistics, upload videos and change videos you uploaded here. It is used only when you ask.</li><li>When you press a button that waits for a key, the app looks at text you copy and at new Google key files in Downloads for up to 15 minutes. It keeps only that key, and stops when it finds it or you leave Settings.</li></ul></Section>
-    <Section title="What is sent to others"><ul className="plain"><li><b>Google:</b> your searches, the channels you look up, and videos you upload.</li><li><b>TikTok:</b> videos you send as drafts, and your sign-in.</li><li><b>Anthropic:</b> when you press a Claude button, your text or thumbnail and a short summary of your channel’s public numbers and tracked channels. Watch time and other private statistics are not included. Anthropic keeps requests to this model for 30 days.</li><li><b>GitHub:</b> the installed app asks for the newest version when it opens and every hour. Nothing about you or your channel is sent, but GitHub sees your internet address, as any website does.</li><li><b>Voicebox:</b> your script goes to the Voicebox app on this computer, not to the internet.</li><li><b>The Claude app:</b> if you connect it, Claude can read whatever you ask it about, including private statistics from your own channel.</li></ul></Section>
+    <Section title="What is sent to others"><ul className="plain"><li><b>Google:</b> your searches, the channels you look up, and videos you upload.</li><li><b>TikTok:</b> videos you send as drafts, and your sign-in.</li><li><b>Anthropic:</b> when you press a Claude button, your text or thumbnail and a short summary of your channel’s public numbers and tracked channels. Watch time and other private statistics are not included. Anthropic keeps requests to this model for 30 days.</li><li><b>GitHub:</b> the installed app asks for the newest version when it opens and every hour. Nothing about you or your channel is sent, but GitHub sees your internet address, as any website does.</li><li><b>Qwen:</b> what you write in the workshop, with your channel’s public numbers, goes to the Ollama app on this computer, not to the internet.</li><li><b>Voicebox:</b> your script goes to the Voicebox app on this computer, not to the internet.</li><li><b>The Claude app:</b> if you connect it, Claude can read whatever you ask it about, including private statistics from your own channel.</li></ul></Section>
     <Section title="Stop at any time"><p>Disconnect or delete everything in Settings. You can also remove access from your <Out href="https://security.google.com/settings/security/permissions">Google account permissions</Out>.</p></Section>
     <Section title="Credits"><p>Typeface: Schibsted Grotesk, SIL Open Font License. Icons: Lucide, ISC License.</p></Section>
   </Page>
