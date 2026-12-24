@@ -11,6 +11,7 @@ import { app as server } from '../server/app.ts'
 import { config, ENV_FILE, forgetEnvFile, HOME, ROOT } from '../server/config.ts'
 import { signInUrl } from '../server/google.ts'
 import { tiktokSignInUrl } from '../server/tiktok.ts'
+import { caught, startCatch, stopCatch } from './catch.ts'
 import { checkForUpdate, installAndReopen, startUpdates, update } from './update.ts'
 
 const APP = 'swellmark://app'
@@ -34,12 +35,17 @@ const ACTIONS: Record<string, () => void> = {
   '/api/desktop/voiceovers': () => void shell.openPath(config.voiceFolder),
   '/api/desktop/restart': () => { restarting = true; setTimeout(() => win?.close(), 100) },
   '/api/desktop/update': checkForUpdate,
+  '/api/desktop/catch/google': () => startCatch('google'),
+  '/api/desktop/catch/youtube': () => startCatch('youtube'),
+  '/api/desktop/catch/claude': () => startCatch('claude'),
+  '/api/desktop/catch/stop': stopCatch,
 }
 async function answer(req: Request): Promise<Response> {
   const url = new URL(req.url)
   if (url.host !== 'app') return new Response('Not found', { status: 404 })
   if (req.method === 'POST' && ACTIONS[url.pathname]) { ACTIONS[url.pathname](); return Response.json({ ok: true }) }
   if (url.pathname === '/api/desktop/update') return Response.json(update)
+  if (url.pathname === '/api/desktop/catch') return Response.json(caught)
   const headers = new Headers(req.headers)
   for (const h of ['origin', 'referer', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest']) headers.delete(h)
   headers.set('host', LOCAL)

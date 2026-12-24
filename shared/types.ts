@@ -119,7 +119,8 @@ export interface Status {
   youtubeKey: boolean
   /** Which keys are filled in. Never the keys themselves. */
   savedKeys: Record<'YOUTUBE_API_KEY' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'ANTHROPIC_API_KEY' | 'TIKTOK_CLIENT_KEY' | 'TIKTOK_CLIENT_SECRET', boolean>
-  google: { configured: boolean; connected: boolean; channelTitle: string | null }
+  /** project is the number of the user's Google Cloud project, for links that open the right one. */
+  google: { configured: boolean; connected: boolean; channelTitle: string | null; project: string | null }
   tiktok: { configured: boolean; connected: boolean; name: string | null }
   claude: { connected: boolean; model: string; spentUsd: number; limitUsd: number }
   quota: { search: Usage; upload: Usage; general: Usage }
@@ -130,6 +131,8 @@ export interface Status {
   port: number
   claudeCommand: string | null
 }
+/** How picking up a copied or downloaded key is going. Never the key itself. */
+export interface Catch { state: 'off' | 'waiting' | 'checking' | 'saved' | 'failed'; want: 'google' | 'youtube' | 'claude' | null; message: string | null }
 /** The installed app's own version and any newer one it found. */
 export interface Update { version: string; state: 'off' | 'checking' | 'current' | 'downloading' | 'ready' | 'failed'; next: string | null; percent: number }
 export interface Usage { used: number; limit: number }

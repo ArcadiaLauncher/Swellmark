@@ -22,7 +22,7 @@ export async function status(): Promise<Status> {
   const use = (b: keyof typeof LIMITS) => ({ used: usedOn(day, b), limit: LIMITS[b] })
   return {
     demo: config.demo, scores: config.scores, youtubeKey: Boolean(config.youtubeKey), savedKeys: savedKeys(),
-    google: { configured: googleConfigured(), connected: googleConnected(), channelTitle: getSetting('my_title') },
+    google: { configured: googleConfigured(), connected: googleConnected(), channelTitle: getSetting('my_title'), project: /^(\d+)-/.exec(config.googleClientId)?.[1] ?? null },
     tiktok: tiktokStatus(),
     claude: { connected: config.claude, model: config.claudeModel, spentUsd: spentUsd(), limitUsd: config.claudeLimitUsd },
     quota: { search: use('search'), upload: use('upload'), general: use('general') },

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+### Added
+- Settings now connects YouTube in three guided steps, with buttons that open the right Google pages.
+- The desktop app picks up a Google key file you download, or a YouTube or Claude key you copy, after you press its button.
+- The Google key file can be added directly.
+
+### Changed
+- A Google sign-in is enough for real YouTube data. The separate YouTube API key is now optional.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

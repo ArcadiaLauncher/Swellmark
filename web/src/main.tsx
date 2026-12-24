@@ -88,7 +88,7 @@ function App() {
     <div className="body">
       <div className="top"><span className="top-logo">{logo}</span><Finder /></div>
       {status?.desktop && <UpdateBar />}
-      {status?.demo && <p className="sample-bar"><b>Sample data.</b> These channels, videos and numbers are made up. <Link to="/settings">Add your keys</Link></p>}
+      {status?.demo && <p className="sample-bar"><b>Sample data.</b> These channels, videos and numbers are made up. <Link to="/settings">Connect YouTube</Link></p>}
       <main id="main" tabIndex={-1}>
         {error ? <Problem error={error} retry={reload} /> : status ? <StatusContext value={{ status, reload }}><Guard at={url.href}>{view}</Guard></StatusContext> : <Loading />}
       </main>

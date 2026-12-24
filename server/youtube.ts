@@ -16,10 +16,11 @@ export function spend(bucket: Bucket, units = 1) {
 }
 
 async function call<T>(path: string, params: Record<string, string>, bucket: Bucket = 'general', signedIn = false): Promise<T> {
+  // Without a key, the sign-in reads public data too.
+  const headers: Record<string, string> = signedIn || !config.youtubeKey ? { Authorization: `Bearer ${await accessToken()}` } : { 'X-Goog-Api-Key': config.youtubeKey }
   spend(bucket)
   const url = new URL(`${config.apiBase}/youtube/v3/${path}`)
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
-  const headers: Record<string, string> = signedIn ? { Authorization: `Bearer ${await accessToken()}` } : { 'X-Goog-Api-Key': config.youtubeKey }
   let res: Response
   try { res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) }) } catch { throw new AppError('offline', 'Could not reach YouTube. Check your internet connection.', 502) }
   if (!res.ok) throw await googleError(res)

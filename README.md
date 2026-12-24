@@ -25,25 +25,25 @@ npm run installer
 
 ## Add your keys
 
-In Swellmark, open **Settings**, paste each key into its box and press **Save**. Swellmark checks that the key works, then restarts by itself to use it. Keys are kept in `.env.local` in your Swellmark folder and are never shown again.
+Open **Settings** in Swellmark. Its buttons open the right pages, and the desktop app picks up the key you download or copy, checks it and restarts. You can also paste keys yourself. They are kept in `.env.local` in your Swellmark folder and are never shown again.
 
-### 1. YouTube data (free)
+### 1. YouTube (free)
 
-1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project.
-2. Under **APIs & Services > Library**, switch on **YouTube Data API v3**.
-3. Under **Credentials**, create an **API key** and restrict it to that API.
-4. Paste it into **YouTube API key** in Settings. Sample data turns off.
+Use the Google account that owns your channel for every step.
+
+1. Press **Open Google's page**. Choose **Desktop app**, tick the terms, press **Continue**, then **Download JSON**. Swellmark finds the file in Downloads.
+2. Press the two buttons in step 2 and **Enable** each one. If Google shows **Manage**, it is already on.
+3. Press **Sign in with Google** and tick every box.
+
+That covers public data, your statistics and uploads. Google calls this a [Personal mode](https://support.google.com/cloud/answer/15544987) app: only your account can use it, there is no app review, and the sign-in does not end after 7 days.
+
+If you already made a "Web application" client, it still works with the redirect address `http://localhost:4310/auth/callback`.
+
+### 2. YouTube API key (optional)
+
+Only needed to look up videos and channels without signing in. Create one under **Credentials** in the same project, and restrict it to **YouTube Data API v3**.
 
 Google allows 100 searches, 100 uploads and 10,000 other units a day. Swellmark saves answers (searches for 24 hours) and shows its count in Settings.
-
-### 2. Your channel and uploads (free)
-
-1. In the same project, also switch on **YouTube Analytics API**.
-2. Set up the **OAuth consent screen** as External and add your own Google account as a **test user**.
-3. Create an **OAuth client ID** of type **Web application** with this redirect address: `http://localhost:4310/auth/callback`
-4. Paste the client ID and client secret into Settings, press **Save**, then press **Sign in with Google**.
-
-While the Google app is in "Testing", Google ends the sign-in after 7 days and you connect again.
 
 ### 3. Claude
 
@@ -51,7 +51,7 @@ There are two separate ways to use Claude.
 
 **From the Claude app or Claude Code (uses your normal Claude plan).** Claude can research keywords, audit channels and upload videos for you. See "Connect Claude" below.
 
-**Inside Swellmark (paid by use).** The workshop, coach and thumbnail review need a [Claude Console](https://platform.claude.com/) account, which is billed separately. Paste a Console key into **Claude key** in Settings, or run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and set `CLAUDE_AUTH=profile` in `.env.local` (**File > Open keys file**). It uses Claude Opus 5.6 at $4 per million tokens in and $20 out, only when you press a button. It stops at the monthly limit in Settings (default $5), by Swellmark's own estimate. Set a limit in the Console too.
+**Inside Swellmark (paid by use).** The workshop, coach and thumbnail review need a [Claude Console](https://platform.claude.com/) account, which is billed separately. In Settings press **Open Claude's key page**, create a key and copy it, or run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and set `CLAUDE_AUTH=profile` in `.env.local` (**File > Open keys file**). It uses Claude Opus 5.6 at $4 per million tokens in and $20 out, only when you press a button. It stops at the monthly limit in Settings (default $5), by Swellmark's own estimate. Set a limit in the Console too.
 
 ### 4. TikTok drafts (free, optional)
 

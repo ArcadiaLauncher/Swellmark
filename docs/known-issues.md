@@ -8,6 +8,7 @@ These need the owner's keys:
 - Real Claude answers inside the app. Request and reply handling are tested against a stand-in.
 - TikTok sign-in and a real draft. TikTok's guide does not say clearly whether a Sandbox may send drafts, so this could be refused.
 - Short TikTok share links (vm.tiktok.com) with a real one.
+- The guided Google setup on Google's real pages. Its steps follow Google's help page, and Google may rename buttons.
 - The extension on the real youtube.com. Tested in Chrome on stand-in pages at the same addresses.
 
 Not run for another reason:

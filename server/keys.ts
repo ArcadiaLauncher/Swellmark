@@ -61,7 +61,7 @@ export async function saveKeys(raw: unknown) {
   if (v.ANTHROPIC_API_KEY) await checkClaudeKey(v.ANTHROPIC_API_KEY)
 
   const lines: Record<string, string> = { ...v }
-  if (v.YOUTUBE_API_KEY) lines.DEMO_MODE = 'off' // a new key is for real data
+  if (v.YOUTUBE_API_KEY || v.GOOGLE_CLIENT_ID) lines.DEMO_MODE = 'off' // a new key is for real data
   const example = path.join(ROOT, '.env.example')
   let text = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, 'utf8') : existsSync(example) ? readFileSync(example, 'utf8') : ''
   for (const [name, value] of Object.entries(lines)) {

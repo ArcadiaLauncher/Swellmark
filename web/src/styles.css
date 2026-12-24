@@ -196,6 +196,15 @@ fieldset > label { margin-top: 10px }
 .channel-head a { text-decoration: none }
 .steps { list-style: decimal; padding-left: 20px; display: grid; gap: 6px; max-width: 75ch }
 .keys { max-width: 560px }
+.setup { counter-reset: step; display: grid; gap: 22px; max-width: 75ch }
+.setup > li { counter-increment: step; position: relative; padding-left: 44px; display: grid; gap: 10px; justify-items: start }
+.setup > li::before { content: counter(step); position: absolute; left: 0; top: -2px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-content: center; font-weight: 700; background: var(--brand-soft) }
+.setup h3 { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 0 }
+.setup details, .setup .form { width: 100% }
+.get-key { display: grid; gap: 12px; justify-items: start }
+.more-ways summary { cursor: pointer; font-weight: 600 }
+.more-ways > div { display: grid; gap: 14px; padding-top: 12px; justify-items: start }
+.more-ways .form { width: 100% }
 .state { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-weight: 600; font-size: .9375rem }
 .state.on { color: var(--good) }
 .usage { border-collapse: collapse }

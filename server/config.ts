@@ -18,7 +18,8 @@ const env = (k: string) => process.env[k]?.trim() ?? ''
 const on = (k: string) => /^(on|true|1|yes)$/i.test(env(k))
 
 const youtubeKey = env('YOUTUBE_API_KEY')
-const demo = on('DEMO_MODE') || !youtubeKey
+// Either a YouTube key or a Google sign-in can read YouTube.
+const demo = on('DEMO_MODE') || !(youtubeKey || (env('GOOGLE_CLIENT_ID') && env('GOOGLE_CLIENT_SECRET')))
 
 export const config = {
   port: Number(env('PORT')) || 4310,

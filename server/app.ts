@@ -124,6 +124,7 @@ app.get('/api/voice/file', async (c) => c.body(new Uint8Array(await readVoiceove
 app.delete('/api/voice/file', async (c) => { await deleteVoiceover(q(c, 'name')); return c.json({ ok: true }) })
 
 app.get('/api/export', (c) => c.json(s.exportData(), 200, { 'Content-Disposition': 'attachment; filename="swellmark-data.json"' }))
+app.post('/api/google/check', async (c) => { await s.linkSignedInChannel(); return c.json({ ok: true }) })
 app.post('/api/google/disconnect', async (c) => { await disconnect(); s.setMyChannel(null); return c.json({ ok: true }) })
 app.post('/api/wipe', async (c) => { await Promise.all([disconnect(), disconnectTikTok()]); s.wipe(); return c.json({ ok: true }) })
 

@@ -30,7 +30,7 @@ export function signInUrl() {
 async function tokenCall(body: Record<string, string>) {
   const res = await fetch(`${config.oauthBase}/token`, {
     method: 'POST', body: new URLSearchParams({ client_id: config.googleClientId, client_secret: config.googleClientSecret, ...body }), signal: AbortSignal.timeout(20_000),
-  })
+  }).catch(() => { throw new AppError('offline', 'Could not reach Google. Check your internet connection.', 502) })
   const json = await res.json().catch(() => ({})) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: string }
   if (!res.ok || !json.access_token) {
     if (json.error === 'invalid_grant') setSetting('google', null)
@@ -59,7 +59,7 @@ export async function finishSignIn(code: string, state: string) {
 let refreshing: Promise<string> | null = null
 export async function accessToken(): Promise<string> {
   const raw = getSetting('google')
-  if (!raw) throw new AppError('not_connected', 'Connect your YouTube channel in Settings first.', 401)
+  if (!raw) throw new AppError('not_connected', 'Sign in with Google in Settings first.', 401)
   const t = JSON.parse(raw) as Tokens
   if (t.expires - Date.now() > 60_000) return t.access
   refreshing ??= (async () => {
@@ -83,7 +83,7 @@ export async function googleError(res: Response): Promise<AppError> {
   const detail = body?.error?.details?.find((d) => d.reason)?.reason ?? ''
   if (/quota|dailyLimit/i.test(reason)) return new AppError('quota', "Google says today's limit is used up. It resets at midnight Pacific time.", 429)
   if (reason === 'keyInvalid' || detail === 'API_KEY_INVALID') return new AppError('bad_key', 'Google does not accept your YouTube API key. Add it again in Settings.', 401)
-  if (reason === 'accessNotConfigured' || detail === 'SERVICE_DISABLED') return new AppError('api_off', 'This API is not switched on in your Google Cloud project. See the README, step 2.', 403)
+  if (reason === 'accessNotConfigured' || detail === 'SERVICE_DISABLED') return new AppError('api_off', 'YouTube is not switched on in your Google project yet. In Settings, press both buttons in step 2, wait a minute, then try again.', 403)
   if (reason === 'uploadLimitExceeded') return new AppError('upload_limit', 'Your channel has reached its YouTube upload limit for now. Try again tomorrow.', 429)
   if (reason === 'youtubeSignupRequired') return new AppError('no_channel', 'That Google account has no YouTube channel.', 403)
   const msg = body?.error?.message?.replace(/<[^>]+>/g, '') ?? res.statusText

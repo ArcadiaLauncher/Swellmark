@@ -15,3 +15,6 @@
 13. **TikTok gets drafts, not posts.** Direct posting from an unreviewed app is private only, and TikTok does not accept apps for one person's accounts. A draft needs only `video.upload`, and the user keeps the last step.
 14. **TikTok data has its own file (`tiktok.db`).** It is never sample data, so it must survive the switch from sample to real YouTube data.
 15. **Voices come from Voicebox on this computer.** It is free and private. Swellmark only adds a ready-made voice or starts the voice download when the user asks.
+16. **One Google sign-in replaces the YouTube key.** Public lookups use the sign-in when there is no key, so the user makes one thing instead of two. A saved Google client therefore switches sample data off.
+17. **Google's Personal mode is the recommended setup.** It makes the project and the client in one step, with no test users or 7-day limit. The `apis` part of the link is undocumented, so step 2 still asks the user to check that both APIs are on.
+18. **The app picks up keys only when asked.** After a button press it looks at newly copied text and new `client_secret*.json` files for up to 15 minutes, for that kind of key only. The page learns how it went, never the key.
