@@ -9,7 +9,8 @@ import { Link, Loading, Page, Problem, StatusContext } from './ui.tsx'
 import { UpdateBar } from './update.tsx'
 import { Audit, Overview, Timing } from './pages/mine.tsx'
 import { Channel, Channels, Keywords, Standouts, Trending, VideoPage } from './pages/research.tsx'
-import { Coach, Thumbnail, Workshop } from './pages/make.tsx'
+import { Coach } from './pages/coach.tsx'
+import { Thumbnail, Workshop } from './pages/make.tsx'
 import { UploadPage } from './pages/upload.tsx'
 import { TikTokFind, TikTokPost } from './pages/tiktok.tsx'
 import { VoicePage } from './pages/voice.tsx'
@@ -24,12 +25,14 @@ const TABS: [string, string, LucideIcon][] = [['/', 'Overview', Gauge], ['/keywo
 
 function NavLinks({ path, onGo }: { path: string; onGo?: () => void }) {
   return <>{NAV.map((g) => <div key={g.group} className="nav-group"><h2>{g.group}</h2>{g.items.map(([to, label, Icon]) => <Link key={to} to={to} onClick={onGo} aria-current={path === to ? 'page' : undefined}><Icon aria-hidden />{label}</Link>)}</div>)}
-    <div className="nav-group last"><Link to="/settings" onClick={onGo} aria-current={path === '/settings' ? 'page' : undefined}><Cog aria-hidden />Settings</Link><Link to="/about" onClick={onGo} aria-current={path === '/about' ? 'page' : undefined}><Compass aria-hidden />About and privacy</Link></div></>
+    <div className="nav-group last"><Link to="/settings" onClick={onGo} aria-current={path === '/settings' ? 'page' : undefined}><Cog aria-hidden />Settings</Link><Link to="/about" onClick={onGo} aria-current={path === '/about' ? 'page' : undefined}><Compass aria-hidden />About</Link></div></>
 }
 
 /** One box for everything: a video link opens its scorecard, a channel opens its page, words become a keyword search. */
 function Finder() {
   const [text, setText] = useState('')
+  const box = useRef<HTMLInputElement>(null)
+  useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); box.current?.focus(); box.current?.select() } }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f) }, [])
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const t = text.trim()
@@ -39,7 +42,7 @@ function Finder() {
     else go(`/keywords?q=${encodeURIComponent(t)}`)
     setText('')
   }
-  return <form className="finder" role="search" onSubmit={submit}><Search aria-hidden /><input value={text} onChange={(e) => setText(e.target.value)} aria-label="Search a keyword, video link or @channel" placeholder="Keyword, video link or @channel" enterKeyHint="search" /><button className="button primary small">Go</button></form>
+  return <form className="finder" role="search" onSubmit={submit}><Search aria-hidden /><input ref={box} value={text} onChange={(e) => setText(e.target.value)} aria-label="Search a keyword, video link or @channel" placeholder="Keyword, video link or @channel" enterKeyHint="search" /><kbd aria-hidden>Ctrl K</kbd><button className="button primary small">Go</button></form>
 }
 
 class Guard extends Component<{ children: ReactNode; at: string }, { broken: boolean; at: string }> {

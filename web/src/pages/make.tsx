@@ -1,45 +1,57 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { checklist } from '../../../shared/metrics.ts'
-import type { QwenState } from '../../../shared/types.ts'
-import { setDraft, splitTags, useDraft } from '../draft.ts'
-import { api, ApiError, bytes, go, useAction, useApi } from '../lib.ts'
-import { ChecklistView, Copy, Empty, Link, Page, Problem, Section, Tabs, useStatus } from '../ui.tsx'
+import { AiNote, Rich } from '../ai.tsx'
+import { clearDraft, getDraft, setDraft, splitTags, useDraft } from '../draft.ts'
+import { api, bytes, go, useAction } from '../lib.ts'
+import { ChecklistView, Copy, Empty, FileDrop, Link, Page, Problem, Ring, Section, Tabs, useStatus } from '../ui.tsx'
+import { Confirm } from './upload.tsx'
 
 type Kind = 'ideas' | 'titles' | 'description' | 'tags' | 'script'
 interface Result { items: { text: string; why: string }[]; text: string; tags: string[]; sample: boolean }
 const KINDS: [Kind, string][] = [['ideas', 'Ideas'], ['titles', 'Titles'], ['description', 'Description'], ['tags', 'Tags'], ['script', 'Script']]
+const NAME = Object.fromEntries(KINDS) as Record<Kind, string>
+const CHANGES: Record<Kind, string[]> = { ideas: ['Smaller in scope', 'Better for Shorts'], titles: ['Shorter', 'More curious', 'Calmer'], description: ['Shorter', 'More personal'], tags: ['More specific'], script: ['Shorter', 'Funnier', 'Stronger opening'] }
+const asText = (r: Result) => r.text || r.tags.join(', ') || r.items.map((i) => i.text).join('\n')
 
-export function ClaudeNote() {
-  const { status: { claude, demo } } = useStatus()
-  if (claude.connected) return <p className="meta">Uses Claude. About ${claude.spentUsd.toFixed(2)} of your ${claude.limitUsd} monthly limit used so far (estimate).</p>
-  return <p className="meta">{demo ? 'Claude is not connected, so answers here are templates. ' : 'Claude is not connected. '}<Link to="/settings#claude">Connect it</Link></p>
-}
-
-function WorkshopNote({ busy }: { busy: boolean }) {
-  const { status } = useStatus()
-  const { data, reload } = useApi<QwenState>(status.workshopAi === 'qwen' ? '/api/qwen' : null)
-  useEffect(() => { reload(); if (!busy) return; const t = setInterval(reload, 3000); return () => clearInterval(t) }, [busy, reload])
-  if (status.workshopAi === 'claude') return <ClaudeNote />
-  if (!data) return <p className="meta">Uses Qwen on this computer.</p>
-  if (data.state === 'missing' || data.state === 'no_model') return <p className="meta">{data.state === 'missing' ? 'Qwen is not set up' : 'Ollama has no Qwen model yet'}{status.demo && data.state === 'missing' ? ', so answers here are templates. ' : '. '}<Link to="/settings#workshop">Set it up</Link></p>
-  if (busy) return <p className="meta" role="status">{data.loaded ? 'Qwen is writing.' : 'Loading Qwen. From a hard disk this can take a few minutes. After that it answers faster.'}</p>
-  return <p className="meta">Uses Qwen on this computer. Free, and nothing is sent to the internet.{!data.loaded && ' The first answer takes longer while the model loads.'}</p>
-}
-
+let made: Partial<Record<Kind, Result>> = {} // survives moving between pages
 export function Workshop({ topic }: { topic: string }) {
   const d = useDraft()
+  const { status, reload } = useStatus()
   const [kind, setKind] = useState<Kind>('titles')
   const [minutes, setMinutes] = useState(8)
-  const [out, setOut] = useState<Partial<Record<Kind, Result>>>({})
-  useEffect(() => { if (topic) setDraft({ topic, keyword: topic }) }, [topic])
-  const { status, reload } = useStatus()
-  const ask = useAction(async () => {
-    const r = await api<Result>('/api/ai/helper', { json: { kind, topic: d.topic || (kind === 'ideas' ? 'Anything that fits my channel' : ''), keyword: d.keyword, audience: d.audience, minutes } })
-    setOut((o) => ({ ...o, [kind]: r })); reload()
-  })
+  const [out, setOut] = useState(made)
+  const [change, setChange] = useState('')
+  const [clearing, setClearing] = useState(false)
+  const [filled, setFilled] = useState(false)
+  const [step, setStep] = useState('')
+  const stop = useRef<AbortController | null>(null)
+  useEffect(() => { if (topic) setDraft({ topic, keyword: topic.slice(0, 100) }) }, [topic])
+  useEffect(() => { made = out }, [out])
+  useEffect(() => () => stop.current?.abort(), [])
+
+  const write = async (k: Kind, more: { change?: string; previous?: string } = {}) => {
+    const now = getDraft()
+    setStep(`Writing ${NAME[k].toLowerCase()}`)
+    const r = await api<Result>('/api/ai/helper', { json: { kind: k, topic: now.topic || (k === 'ideas' ? 'Anything that fits my channel' : ''), keyword: now.keyword, audience: now.audience, title: k === 'titles' || k === 'ideas' ? '' : now.title, minutes, ...more }, signal: stop.current!.signal })
+    setOut((o) => ({ ...o, [k]: r }))
+    return r
+  }
+  const work = async (job: () => Promise<void>) => { stop.current = new AbortController(); try { await job() } finally { setStep(''); reload() } }
+  const ask = useAction((more?: { change: string; previous: string }) => work(async () => { await write(kind, more); setChange('') }))
+  // Fills only what is still empty, so nothing the user typed is replaced.
+  const fill = useAction(() => work(async () => {
+    if (!getDraft().title.trim()) { const r = await write('titles'); const best = r.items.find((i) => i.text.length >= 25 && i.text.length <= 70 && i.text !== getDraft().topic.trim()) ?? r.items[0]; if (best && !getDraft().title.trim()) setDraft({ title: best.text }) }
+    if (!getDraft().description.trim()) { const r = await write('description'); if (!getDraft().description.trim()) setDraft({ description: r.text }) }
+    if (!getDraft().tags.trim()) { const r = await write('tags'); if (!getDraft().tags.trim()) setDraft({ tags: r.tags.join(', ') }) }
+    setFilled(true)
+  }))
+  const busy = ask.busy || fill.busy, error = [ask.error, fill.error].find((e) => e && e.name !== 'AbortError')
   const r = out[kind]
   const check = checklist({ title: d.title, description: d.description, tags: splitTags(d.tags), keyword: d.keyword })
-  return <Page title="Workshop" lead="Plan one video from idea to upload. What you pick here follows you to the Upload page." actions={<Link className="button primary" to="/upload">Take it to Upload</Link>}>
+  const started = Boolean(d.title.trim() || d.description.trim() || d.tags.trim())
+  const full = Boolean(d.title.trim() && d.description.trim() && d.tags.trim())
+  const redo = (c: string) => { if (r && c.trim()) void ask.run({ change: c.trim(), previous: asText(r).slice(0, 12_000) }) }
+  return <Page title="Workshop" lead="Plan one video from idea to upload. Your draft is kept, and follows you to Thumbnail and Upload." actions={<><Link className="button" to="/thumbnail">Make a thumbnail</Link><Link className="button primary" to="/upload">Take it to Upload</Link></>}>
     <div className="split">
       <div>
         <Section title="The video">
@@ -48,27 +60,31 @@ export function Workshop({ topic }: { topic: string }) {
             <div className="two"><label>Main keyword <small>optional</small><input value={d.keyword} maxLength={100} onChange={(e) => setDraft({ keyword: e.target.value })} /></label><label>Who it is for <small>optional</small><input value={d.audience} maxLength={300} onChange={(e) => setDraft({ audience: e.target.value })} /></label></div>
             <Tabs label="What to write" value={kind} options={KINDS} onChange={setKind} />
             {kind === 'script' && <label>Length in minutes<input type="number" min={1} max={60} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} /></label>}
-            <button className="button primary" disabled={ask.busy}>{ask.busy ? 'Writing' : `Write ${KINDS.find(([k]) => k === kind)![1].toLowerCase()}`}</button><WorkshopNote busy={ask.busy} />
+            <div className="actions">{busy ? <><button type="button" className="button" onClick={() => stop.current?.abort()}>Stop</button><span role="status" className="working">{step}</span></> : <><button className="button primary">{r ? 'Write new' : 'Write'} {NAME[kind].toLowerCase()}</button>{!full && <button type="button" className="button" disabled={d.topic.trim().length < 3} onClick={() => fill.run()}>Fill in my whole draft</button>}</>}</div>
+            <AiNote busy={busy} />
           </form>
         </Section>
-        {ask.error && <Problem error={ask.error} />}
-        {r && <Section title={KINDS.find(([k]) => k === kind)![1]} aside={r.sample ? <span className="tag">Template, not a real answer</span> : undefined}>
-          {status.workshopAi === 'qwen' && !r.sample && <p className="meta">Check it before you use it. Qwen can make up details{kind === 'script' && ', and long scripts come out shorter than you asked'}.</p>}
-          {r.items.length > 0 && <ul className="picks">{r.items.map((i) => <li key={i.text}><div><strong>{i.text}</strong><p className="meta">{i.why}</p></div><button className="button small" onClick={() => setDraft(kind === 'ideas' ? { topic: i.text, title: i.text } : { title: i.text })}>Use</button></li>)}</ul>}
-          {r.text && <><p className="prose tall">{r.text}</p><div className="actions"><Copy text={r.text} /><button className="button small" onClick={() => setDraft(kind === 'script' ? { script: r.text } : { description: r.text })}>{kind === 'script' ? 'Keep' : 'Use'}</button></div></>}
+        {error && <Problem error={error} />}
+        {r && <Section title={NAME[kind]} aside={r.sample ? <span className="tag">Template, not a real answer</span> : undefined}>
+          {status.ai === 'qwen' && !r.sample && <p className="meta">Check it before you use it. Qwen can make up details{kind === 'script' && ', and long scripts come out shorter than you asked'}{kind === 'description' && ', and chapter times are guesses'}.</p>}
+          {r.items.length > 0 && <ul className="picks">{r.items.map((i) => { const chosen = kind === 'titles' && d.title === i.text; return <li key={i.text} className={chosen ? 'chosen' : ''}><div><strong>{i.text}</strong><p className="meta">{kind === 'titles' && `${[...i.text].length} characters. `}{i.why}</p></div><button className="button small" disabled={chosen} onClick={() => setDraft(kind === 'ideas' ? { topic: i.text, title: i.text } : { title: i.text })}>{chosen ? 'In use' : 'Use'}</button></li> })}</ul>}
+          {r.text && <><div className="prose tall">{kind === 'script' ? r.text : <Rich text={r.text} />}</div><div className="actions"><Copy text={r.text} /><button className="button small" onClick={() => setDraft(kind === 'script' ? { script: r.text } : { description: r.text })}>{kind === 'script' ? 'Keep' : 'Use'}</button></div></>}
           {r.tags.length > 0 && <><div className="chips">{r.tags.map((t) => <span key={t}>{t}</span>)}</div><div className="actions"><Copy text={r.tags.join(', ')} /><button className="button small" onClick={() => setDraft({ tags: r.tags.join(', ') })}>Use</button></div></>}
+          {!r.sample && <form className="change" onSubmit={(e) => { e.preventDefault(); redo(change) }}><div className="chips">{CHANGES[kind].map((c) => <button type="button" key={c} disabled={busy} onClick={() => redo(c)}>{c}</button>)}</div><div className="row"><input aria-label="Ask for a change" placeholder="Ask for a change, such as: mention the boss" maxLength={300} value={change} onChange={(e) => setChange(e.target.value)} /><button className="button" disabled={busy || !change.trim()}>Change it</button></div></form>}
         </Section>}
       </div>
-      <Section title="Your draft" aside={<b className="tally">{check.score} / 100</b>}>
+      <Section title="Your draft" aside={started || d.script ? <button className="button small" onClick={() => setClearing(true)}>Start over</button> : undefined}>
         <div className="form">
           <label>Title <small>{[...d.title].length} of 100</small><input value={d.title} maxLength={100} onChange={(e) => setDraft({ title: e.target.value })} /></label>
           <label>Description<textarea rows={7} value={d.description} onChange={(e) => setDraft({ description: e.target.value })} /></label>
           <label>Tags <small>separated by commas</small><textarea rows={2} value={d.tags} onChange={(e) => setDraft({ tags: e.target.value })} /></label>
-          {d.script && <label>Script<textarea rows={8} value={d.script} onChange={(e) => setDraft({ script: e.target.value })} /></label>}
+          {d.script && <><label>Script<textarea rows={8} value={d.script} onChange={(e) => setDraft({ script: e.target.value })} /></label><Link className="button small" to="/voiceover">Make a voiceover</Link></>}
         </div>
-        <h3>Checklist</h3><ChecklistView list={check} />
+        {filled && started && <p className="notice">Read it before you upload. Chapter times are guesses until the video is edited.</p>}
+        {started ? <><div className="score-line"><Ring value={check.score} label="Checklist score" size={64} /><h3>{check.items.filter((i) => i.ok).length} of {check.items.length} checks passed</h3></div><ChecklistView list={check} /></> : <p className="meta">A checklist starts here once your draft has a title, description or tags.</p>}
       </Section>
     </div>
+    {clearing && <Confirm onClose={() => setClearing(false)}><h2>Clear this draft?</h2><p>The idea, title, description, tags, script and thumbnail are removed.</p><div className="actions"><button className="button danger" onClick={() => { clearDraft(); setOut({}); setFilled(false); setClearing(false) }}>Clear it</button><button className="button" onClick={() => setClearing(false)}>Keep it</button></div></Confirm>}
   </Page>
 }
 
@@ -84,7 +100,7 @@ async function inspect(file: File): Promise<Facts> {
   const avg = lum.reduce((a, b) => a + b, 0) / lum.length
   return { w: img.width, h: img.height, size: file.size, contrast: Math.sqrt(lum.reduce((a, b) => a + (b - avg) ** 2, 0) / lum.length) }
 }
-async function forClaude(file: File) {
+async function forReview(file: File) {
   const img = await createImageBitmap(file)
   const k = Math.min(1, 1280 / img.width)
   const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
@@ -101,10 +117,15 @@ export function Thumbnail() {
 }
 
 const W = 1280, H = 720
+const LOOKS: [string, string, string, string][] = [['Tide', '#0e4f59', '#ffffff', '#12262b'], ['Signal', '#f4d35e', '#12262b', '#ffffff'], ['Flare', '#d9481c', '#ffffff', '#3b1206'], ['Night', '#12122b', '#8ff0d0', '#000000'], ['Paper', '#f1f5f4', '#c02616', '#ffffff'], ['Grass', '#1f7a3d', '#fff27a', '#0b2e17']]
+const START = { text: 'It finally works', back: '#0e4f59', ink: '#ffffff', edge: '#12262b', size: 150, at: 'left' as 'left' | 'center' | 'right', y: 50, shade: 25, zoom: 100, px: 50, py: 50 }
+let design = { o: START, photo: null as ImageBitmap | null } // survives moving between pages
 function Maker({ onDone }: { onDone: (f: File) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [photo, setPhoto] = useState<ImageBitmap | null>(null)
-  const [o, set] = useState({ text: 'It finally works', back: '#0e4f59', ink: '#ffffff', edge: '#12262b', size: 150, at: 'left' as 'left' | 'center' | 'right', y: 50, shade: 25 })
+  const [photo, setPhoto] = useState(design.photo)
+  const [o, set] = useState(design.o)
+  const title = useDraft().title.trim()
+  useEffect(() => { design = { o, photo } }, [o, photo])
   const [bad, setBad] = useState('')
   useEffect(() => {
     let stale = false
@@ -113,8 +134,8 @@ function Maker({ onDone }: { onDone: (f: File) => void }) {
       if (!g || stale) return
       g.fillStyle = o.back; g.fillRect(0, 0, W, H)
       if (photo) {
-        const k = Math.max(W / photo.width, H / photo.height)
-        g.drawImage(photo, (W - photo.width * k) / 2, (H - photo.height * k) / 2, photo.width * k, photo.height * k)
+        const k = Math.max(W / photo.width, H / photo.height) * (o.zoom / 100)
+        g.drawImage(photo, (W - photo.width * k) * (o.px / 100), (H - photo.height * k) * (o.py / 100), photo.width * k, photo.height * k)
         g.fillStyle = `rgb(0 0 0 / ${o.shade / 100})`; g.fillRect(0, 0, W, H)
       }
       const font = (s: number) => { g.font = `900 ${s}px "Schibsted Grotesk Variable", Arial, sans-serif` }
@@ -137,14 +158,16 @@ function Maker({ onDone }: { onDone: (f: File) => void }) {
   const file = () => new Promise<File>((r) => canvas.current!.toBlob((b) => r(new File([b!], 'thumbnail.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.92))
   const count = o.text.trim().split(/\s+/).length
   return <div className="split wide-left">
-    <Section><canvas ref={canvas} width={W} height={H} className="canvas" role="img" aria-label={`Thumbnail preview with the words ${o.text}`} /><p className="meta">1280 x 720. YouTube covers the bottom-right corner with the video length.</p></Section>
+    <Section><div className="stage"><canvas ref={canvas} width={W} height={H} className="canvas" role="img" aria-label={`Thumbnail preview with the words ${o.text}`} /><small aria-hidden>12:34</small></div><p className="meta">1280 x 720. The time in the corner is only a preview: YouTube puts the video length there, so keep words away from it.</p></Section>
     <Section title="Design"><div className="form">
+      <fieldset><legend>Colours</legend><div className="looks">{LOOKS.map(([name, back, ink, edge]) => <button type="button" key={name} aria-pressed={o.back === back && o.ink === ink} style={{ background: back, color: ink }} onClick={() => set({ ...o, back, ink, edge })}>{name}</button>)}</div></fieldset>
       <label>Picture <small>optional, stays on this computer</small><input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; setBad(''); if (f) try { setPhoto(await createImageBitmap(f)) } catch { setBad('That picture could not be opened.') } }} /></label>{bad && <p className="field-error" role="alert">{bad}</p>}
-      <label>Words<textarea rows={2} value={o.text} maxLength={80} onChange={(e) => set({ ...o, text: e.target.value })} /></label>{count > 5 && <p className="field-error">{count} words. Four or fewer are easier to read on a phone.</p>}
+      <label>Words<textarea rows={2} value={o.text} maxLength={80} onChange={(e) => set({ ...o, text: e.target.value })} /></label>{title && title !== o.text && <button type="button" className="button small" onClick={() => set({ ...o, text: title.slice(0, 80) })}>Use my title</button>}{count > 5 && <p className="field-error">{count} words. Four or fewer are easier to read on a phone.</p>}
       <div className="three"><label>Background<input type="color" value={o.back} onChange={(e) => set({ ...o, back: e.target.value })} /></label><label>Words<input type="color" value={o.ink} onChange={(e) => set({ ...o, ink: e.target.value })} /></label><label>Outline<input type="color" value={o.edge} onChange={(e) => set({ ...o, edge: e.target.value })} /></label></div>
       <Tabs label="Align" value={o.at} options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} onChange={(at) => set({ ...o, at })} />
       <label>Size<input type="range" min={70} max={260} value={o.size} onChange={(e) => set({ ...o, size: Number(e.target.value) })} /></label>
       <label>Height on the picture<input type="range" min={0} max={100} value={o.y} onChange={(e) => set({ ...o, y: Number(e.target.value) })} /></label>
+      {photo && <div className="two"><label>Zoom picture<input type="range" min={100} max={300} value={o.zoom} onChange={(e) => set({ ...o, zoom: Number(e.target.value) })} /></label><label>Move left or right<input type="range" min={0} max={100} value={o.px} onChange={(e) => set({ ...o, px: Number(e.target.value) })} /></label><label>Move up or down<input type="range" min={0} max={100} value={o.py} onChange={(e) => set({ ...o, py: Number(e.target.value) })} /></label><button type="button" className="button small" onClick={() => setPhoto(null)}>Remove picture</button></div>}
       {photo && <label>Darken picture<input type="range" min={0} max={80} value={o.shade} onChange={(e) => set({ ...o, shade: Number(e.target.value) })} /></label>}
       <div className="actions"><button className="button primary" onClick={async () => onDone(await file())}>Use and check it</button><button className="button" onClick={async () => { const a = document.createElement('a'); a.href = URL.createObjectURL(await file()); a.download = 'thumbnail.jpg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000) }}>Save as JPG</button></div>
     </div></Section>
@@ -166,7 +189,7 @@ function Checker({ file, title }: { file: File | null; title: string }) {
     inspect(file).then((f) => { if (!stale) setFacts(f) }, () => { if (!stale) setBad('That picture could not be opened. Use a JPG or PNG.') })
     return () => { stale = true; URL.revokeObjectURL(u) }
   }, [file])
-  const ask = useAction(async () => { setReview(await api('/api/ai/thumbnail', { json: { image: await forClaude(file!), type: 'image/jpeg', title: title.slice(0, 200) } })); reload() })
+  const ask = useAction(async () => { setReview(await api('/api/ai/thumbnail', { json: { image: await forReview(file!), type: 'image/jpeg', title: title.slice(0, 200) } })); reload() })
   const items = facts ? [
     { id: 'size', label: 'Big enough', ok: facts.w >= 1280 && facts.h >= 720, detail: `${facts.w} x ${facts.h}`, fix: 'Export at 1280 x 720 or larger.', weight: 1 },
     { id: 'ratio', label: 'Fits the frame', ok: Math.abs(facts.w / facts.h - 16 / 9) < 0.02, detail: `Shape ${(facts.w / facts.h).toFixed(2)} to 1`, fix: 'Crop to 16:9, or YouTube adds bars or cuts it.', weight: 1 },
@@ -175,52 +198,9 @@ function Checker({ file, title }: { file: File | null; title: string }) {
   ] : []
   return <div className="split wide-left">
     <Section title="How people will see it">
-      <label className="filebox">Choose a thumbnail<input type="file" accept="image/jpeg,image/png" onChange={(e) => { const f = e.target.files?.[0]; if (f) setDraft({ thumb: f }) }} /></label>
+      <FileDrop label="Choose a thumbnail" note="Drop a JPG or PNG here, or click to choose" accept="image/jpeg,image/png" file={file} onFile={(f) => setDraft({ thumb: f })} />
       {bad ? <p className="field-error" role="alert">{bad}</p> : file && url ? <div className="previews">{([[360, 'Home page'], [168, 'Suggested'], [120, 'Phone search']] as const).map(([w, name]) => <figure key={w}><span className="thumb" style={{ width: w }}><img src={url} alt={`Thumbnail at ${name} size`} /><small>12:34</small></span><figcaption>{name}</figcaption></figure>)}</div> : <Empty>Choose a JPG or PNG, or make one on the Make tab.</Empty>}
     </Section>
-    <Section title="Checks">{facts ? <><ChecklistView list={{ score: 0, items }} /><div className="actions"><button className="button primary" disabled={ask.busy} onClick={() => ask.run()}>{ask.busy ? 'Looking' : 'Ask Claude to review it'}</button><button className="button" onClick={() => go('/upload')}>Take it to Upload</button></div><ClaudeNote />{ask.error && <Problem error={ask.error} />}{review && <p className="prose">{review.text}</p>}</> : <Empty>Size, shape and contrast show here once you choose a picture.</Empty>}</Section>
+    <Section title="Checks">{facts ? <><ChecklistView list={{ score: 0, items }} /><div className="actions"><button className="button primary" disabled={ask.busy} onClick={() => ask.run()}>{ask.busy ? 'Looking' : 'Get a review'}</button><button className="button" onClick={() => go('/upload')}>Take it to Upload</button></div><AiNote busy={ask.busy} eyes />{ask.error && <Problem error={ask.error} />}{review && <Rich text={review.text} />}</> : <Empty>Size, shape and contrast show here once you choose a picture.</Empty>}</Section>
   </div>
-}
-
-// --- Coach ---
-interface Msg { role: 'user' | 'assistant'; text: string }
-const STARTERS = ['What should my next video be?', 'Why did my best video beat the rest?', 'What should I stop doing?', 'Plan my next four uploads']
-let chat: Msg[] = [] // survives moving between pages
-export function Coach() {
-  const [msgs, setMsgs] = useState<Msg[]>(chat)
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<ApiError | null>(null)
-  const stop = useRef<AbortController | null>(null)
-  const end = useRef<HTMLDivElement>(null)
-  const { reload } = useStatus()
-  useEffect(() => { chat = msgs }, [msgs])
-  useEffect(() => () => stop.current?.abort(), [])
-  useEffect(() => { if (msgs.length) end.current?.scrollIntoView({ block: 'nearest' }) }, [msgs])
-  const send = async (q: string) => {
-    if (!q.trim() || busy) return
-    const before = msgs
-    const asked: Msg[] = [...msgs, { role: 'user', text: q.trim() }]
-    setMsgs(asked); setText(''); setBusy(true); setError(null)
-    stop.current = new AbortController()
-    let got = ''
-    try {
-      const res = await fetch('/api/ai/coach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: asked.slice(-39).filter((m, i) => i || m.role === 'user') }), signal: stop.current.signal })
-      if (!res.ok) { const e = await res.json().catch(() => null); throw new ApiError(e?.error?.code ?? 'server', e?.error?.message ?? 'The coach could not answer.') }
-      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
-      for (;;) { const { value, done } = await reader.read(); if (done) break; got += value; setMsgs([...asked, { role: 'assistant', text: got }]) }
-    } catch (e) {
-      if ((e as Error).name !== 'AbortError') { setError(e instanceof ApiError ? e : new ApiError('offline', 'The connection to Swellmark dropped. Try again.')) }
-      if (!got) { setMsgs(before); setText(q) }
-    } finally { setBusy(false); reload() }
-  }
-  return <Page title="Coach" lead="Ask about your channel. The coach sees your recent uploads, audit and tracked channels." actions={msgs.length > 0 && <button className="button" disabled={busy} onClick={() => { setMsgs([]); setError(null) }}>New chat</button>}>
-    <Section className="chat">
-      {msgs.length === 0 && <div className="starters">{STARTERS.map((s) => <button key={s} className="button" onClick={() => send(s)}>{s}</button>)}</div>}
-      <div className="messages" aria-live="polite" aria-busy={busy}>{msgs.map((m, i) => <div key={i} className={`msg ${m.role}`}><span className="sr">{m.role === 'user' ? 'You: ' : 'Coach: '}</span>{m.text}</div>)}{busy && msgs.at(-1)?.role === 'user' && <p className="meta">Reading your channel numbers</p>}<div ref={end} /></div>
-      {error && <Problem error={error} />}
-      <form className="row" onSubmit={(e: FormEvent) => { e.preventDefault(); void send(text) }}><input aria-label="Your question" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Ask about your channel" />{busy ? <button type="button" className="button" onClick={() => stop.current?.abort()}>Stop</button> : <button className="button primary">Ask</button>}</form>
-      <ClaudeNote />
-    </Section>
-  </Page>
 }

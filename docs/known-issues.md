@@ -22,6 +22,7 @@ Not run for another reason:
 - An update closes every running copy of Swellmark, including the one Claude uses. Claude may need a restart to see its tools again, and an upload Claude had started stops.
 - TikTok allows 5 unposted drafts in 24 hours and closes an upload after an hour. A stopped TikTok upload starts again from the beginning.
 - Voiceovers need Voicebox open. Its address (port 17493) is fixed.
+- Thumbnail reviews use a second Qwen model, so the first review after writing something waits for that one to load too.
 - Qwen can invent details, and its longer scripts come out short: an 8-minute request gave about 4 minutes of speech with qwen3:14b.
 - The first Qwen answer waits for the model to load. That took about two minutes from a hard disk. Ollama frees the graphics memory (about 11 GB) 10 minutes after the last answer.
 - Swellmark starts Ollama by itself only on Windows.

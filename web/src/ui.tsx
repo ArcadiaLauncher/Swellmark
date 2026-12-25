@@ -1,7 +1,7 @@
-import { ArrowUpRight, Check, CircleAlert, X } from 'lucide-react'
-import { createContext, useContext, useState, type AnchorHTMLAttributes, type ReactNode } from 'react'
+import { ArrowUpRight, Check, CircleAlert, UploadCloud, X } from 'lucide-react'
+import { createContext, useContext, useState, type AnchorHTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { Checklist as List, ScoredVideo, Status, Video } from '../../shared/types.ts'
-import { ago, ApiError, channelPath, clock, go, isSample, n, times, videoPath } from './lib.ts'
+import { ago, ApiError, bytes, channelPath, clock, go, isSample, n, times, videoPath } from './lib.ts'
 
 export const StatusContext = createContext<{ status: Status; reload: () => void }>(null!)
 export const useStatus = () => useContext(StatusContext)
@@ -9,11 +9,24 @@ export const useStatus = () => useContext(StatusContext)
 export function Link({ to, onClick, ...p }: { to: string } & AnchorHTMLAttributes<HTMLAnchorElement>) {
   return <a href={to} {...p} onClick={(e) => { onClick?.(e); if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(to) }} />
 }
+/** A score out of 100, drawn as a ring. The number is always written inside it. */
+export function Ring({ value, label, size = 76 }: { value: number; label: string; size?: number }) {
+  const r = 42, len = 2 * Math.PI * r
+  return <span className={`ring ${value >= 75 ? 'good' : value >= 45 ? 'mid' : 'low'}`} style={{ width: size, height: size }} role="img" aria-label={`${label}: ${value} out of 100`}>
+    <svg viewBox="0 0 100 100" aria-hidden><circle cx="50" cy="50" r={r} /><circle cx="50" cy="50" r={r} className="fill" strokeDasharray={`${(len * value) / 100} ${len}`} transform="rotate(-90 50 50)" /></svg><b aria-hidden>{value}</b></span>
+}
+/** A file box that also takes a file dropped on it. */
+export function FileDrop({ label, accept, file, note, onFile, inputRef }: { label: string; accept: string; file: File | null; note?: string; onFile: (f: File) => void; inputRef?: Ref<HTMLInputElement> }) {
+  const [over, setOver] = useState(false)
+  return <label className={`filebox ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) onFile(f) }}>
+    <UploadCloud aria-hidden /><span><b>{file ? file.name : label}</b><small>{file ? `${bytes(file.size)}. Click or drop to change it.` : note ?? 'Drop it here, or click to choose'}</small></span>
+    <input ref={inputRef} className="sr" type="file" accept={accept} onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = '' }} /></label>
+}
 export function Page({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return <><header className="page-head"><div><h1>{title}</h1>{lead && <p className="lead">{lead}</p>}</div>{actions && <div className="actions">{actions}</div>}</header>{children}</>
 }
-export function Section({ title, aside, children, className = '' }: { title?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
-  return <section className={`panel ${className}`}>{title && <div className="panel-head"><h2>{title}</h2>{aside}</div>}{children}</section>
+export function Section({ title, aside, children, className = '', id }: { id?: string; title?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
+  return <section id={id} className={`panel ${className}`}>{title && <div className="panel-head"><h2>{title}</h2>{aside}</div>}{children}</section>
 }
 export function Problem({ error, retry }: { error: ApiError; retry?: () => void }) {
   if (error.code === 'scores_off') return <ScoresOff />
@@ -49,6 +62,15 @@ export function VideoList({ videos, limit = 12, channel = true }: { videos: (Vid
     </li>)}</ul>
     {videos.length > max && <button className="button more" onClick={() => setMax(max + 20)}>Show {Math.min(20, videos.length - max)} more</button>}
   </>
+}
+/** Big thumbnails, for pages where the packaging is the point. */
+export function VideoGrid({ videos, limit = 12, onPlan }: { videos: (Video | ScoredVideo)[]; limit?: number; onPlan?: (v: Video) => void }) {
+  const [max, setMax] = useState(limit)
+  return <><ul className="grid">{videos.slice(0, max).map((v) => <li key={v.id}>
+    <Link to={videoPath(v.id)} className="card"><span className="shot"><Thumb v={v} />{'scores' in v && <Multiple v={v} />}</span><strong>{v.title}</strong></Link>
+    <p className="meta"><Link to={channelPath(v.channelId)}>{v.channelTitle}</Link><br />{n(v.views)} views, {ago(v.publishedAt)}{v.isShort ? ', Short' : ''}</p>
+    {onPlan && <button className="button small" aria-label={`Use the idea from ${v.title}`} onClick={() => onPlan(v)}>Use this idea</button>}</li>)}</ul>
+    {videos.length > max && <button className="button more" onClick={() => setMax(max + 12)}>Show {Math.min(12, videos.length - max)} more</button>}</>
 }
 export function ChecklistView({ list }: { list: List }) {
   return <ul className="checks">{[...list.items].sort((a, b) => Number(a.ok) - Number(b.ok)).map((i) => <li key={i.id} className={i.ok ? 'ok' : 'todo'}>

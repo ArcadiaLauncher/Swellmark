@@ -206,12 +206,31 @@ export function bestTime(uploads: Video[], timeZone: string, now = Date.now()): 
   return { slots, best, sample, timeZone, confident: sample >= 30 && best.length >= 2 }
 }
 
+/** The next time a posting slot comes round, at least an hour from now, in this computer's own time. */
+export function nextSlot(s: { day: number; block: number }, now = new Date()): Date {
+  const d = new Date(now)
+  d.setHours(s.block * 4, 0, 0, 0)
+  d.setDate(d.getDate() + ((s.day - d.getDay() + 7) % 7))
+  if (d.getTime() < now.getTime() + HOUR) d.setDate(d.getDate() + 7)
+  return d
+}
+/** The change between the newer and older half of a run of days, in percent. */
+export function halfChange(xs: number[]): number | null {
+  const half = Math.floor(xs.length / 2), sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
+  const before = sum(xs.slice(-half * 2, -half))
+  return half && before > 0 ? (sum(xs.slice(-half)) / before - 1) * 100 : null
+}
+/** How many of the ranking videos came out in the last year. Few means the topic may be fading, or open for a fresh video. */
+export const freshCount = (videos: Video[], now = Date.now()) => videos.slice(0, 20).filter((v) => now - Date.parse(v.publishedAt) < 365 * DAY).length
+
 // --- Channel audit --------------------------------------------------------
 
+/** What to call a check that did not pass, so a to-do reads like something to do. */
+const TO_DO: Record<string, string> = { cadence: 'Post more often', rhythm: 'Even out the gaps between uploads', hits: 'Make a breakout video', trend: 'Win back falling views', titles: 'Shorten long titles', descriptions: 'Write fuller descriptions', tags: 'Fill in tags', captions: 'Upload captions', about: 'Write a channel description' }
 export function audit(channel: Channel, uploads: Video[], now = Date.now()): Audit {
   const vids = [...uploads].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 50)
   const f: Finding[] = []
-  const add = (id: string, title: string, ok: boolean, evidence: string, next: string, weight: number) => f.push({ id, title, ok, evidence, next, weight })
+  const add = (id: string, title: string, ok: boolean, evidence: string, next: string, weight: number) => f.push({ id, title: ok ? title : TO_DO[id] ?? title, ok, evidence, next, weight })
   if (vids.length < 5) return { score: 0, findings: [], sample: vids.length }
 
   const last30 = vids.filter((v) => now - Date.parse(v.publishedAt) < 30 * DAY).length

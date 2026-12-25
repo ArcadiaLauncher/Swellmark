@@ -112,9 +112,9 @@ export const liveSource: Source = {
     })
     return (await videos(ids)).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, max)
   },
-  async chart(category) {
-    return cached(`chart:${category}`, 3 * HOUR, async () =>
-      ((await call<any>('videos', { part: VIDEO_PARTS, chart: 'mostPopular', regionCode: 'US', maxResults: '30', ...(category ? { videoCategoryId: category } : {}) })).items ?? []).map(toVideo) as Video[])
+  async chart(category, region = 'US') {
+    return cached(`chart:${category}:${region}`, 3 * HOUR, async () =>
+      ((await call<any>('videos', { part: VIDEO_PARTS, chart: 'mostPopular', regionCode: region, maxResults: '30', ...(category ? { videoCategoryId: category } : {}) })).items ?? []).map(toVideo) as Video[])
   },
 }
 

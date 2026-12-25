@@ -33,8 +33,8 @@ export const config = {
   tiktokKey: env('TIKTOK_CLIENT_KEY'),
   tiktokSecret: env('TIKTOK_CLIENT_SECRET'),
   claude: Boolean(env('ANTHROPIC_API_KEY')) || env('CLAUDE_AUTH').toLowerCase() === 'profile',
-  /** Who writes in the workshop. Qwen runs on this computer and is free. */
-  workshopAi: env('WORKSHOP_AI').toLowerCase() === 'claude' ? 'claude' as const : 'qwen' as const,
+  /** Who writes, coaches and reviews thumbnails. The setting is named after the workshop, where it began. Qwen runs on this computer and is free. */
+  ai: env('WORKSHOP_AI').toLowerCase() === 'claude' ? 'claude' as const : 'qwen' as const,
   qwenModel: env('QWEN_MODEL'),
   claudeModel: 'claude-opus-5-6',
   claudeLimitUsd: env('CLAUDE_MONTHLY_LIMIT_USD') ? Number(env('CLAUDE_MONTHLY_LIMIT_USD')) || 0 : 5,

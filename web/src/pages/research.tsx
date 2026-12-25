@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Channel as Ch, Checklist, KeywordReport, ScoredVideo, Video } from '../../../shared/types.ts'
 import { MarkChart } from '../charts.tsx'
+import { freshCount } from '../../../shared/metrics.ts'
+import { askCoach } from '../ai.tsx'
+import { planLike, planVideo } from '../draft.ts'
 import { ago, api, channelPath, clock, full, go, isSample, n, pct, times, useAction, useApi } from '../lib.ts'
-import { ChecklistView, Copy, Empty, Estimate, Link, Loading, Meter, Page, Problem, ScoresOff, Section, Tabs, useStatus, VideoList, YouTubeLink } from '../ui.tsx'
+import { ChecklistView, Copy, Empty, Estimate, Link, Loading, Meter, Page, Problem, Ring, ScoresOff, Section, Tabs, useStatus, VideoGrid, VideoList, YouTubeLink } from '../ui.tsx'
 
 const verdict = (s: number) => (s >= 65 ? 'Worth a video' : s >= 45 ? 'Possible with a fresh angle' : 'Hard to win or little interest')
 
@@ -16,17 +19,21 @@ export function Keywords({ q }: { q: string }) {
     else await api(`/api/keywords?q=${encodeURIComponent(q)}`, { method: 'DELETE' })
     reload(); saved.reload()
   })
+  const [sort, setSort] = useState<'rank' | 'views' | 'new'>('rank')
+  const fresh = data ? freshCount(data.videos) : 0
+  const sorted = !data || sort === 'rank' ? data?.videos ?? [] : [...data.videos].sort((a, b) => (sort === 'views' ? (b.views ?? 0) - (a.views ?? 0) : b.publishedAt.localeCompare(a.publishedAt)))
   const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) go(`/keywords?q=${encodeURIComponent(text.trim())}`) }
   return <Page title="Keywords" lead="See who already ranks for a search, how much interest there is, and which nearby terms to try.">
     <form className="row" onSubmit={submit}><input aria-label="Keyword" value={text} onChange={(e) => setText(e.target.value)} placeholder="For example: roblox tycoon tutorial" maxLength={100} /><button className="button primary">Research</button></form>
-    {!q && <Section title="Saved keywords">{saved.data?.length ? <div className="chips">{saved.data.map((k) => <Link key={k} to={`/keywords?q=${encodeURIComponent(k)}`}>{k}</Link>)}</div> : <Empty>Search for something above, then save the ones you want to come back to.</Empty>}</Section>}
+    {!q && <Saved words={saved.data ?? []} />}
     {q && loading && !data && <Loading />}
     {error && <Problem error={error} retry={reload} />}
     {data && <>
       <div className="split">
         <Section title={`“${data.query}”`} aside={<button className="button small" disabled={save.busy} onClick={() => save.run(!data.saved)}>{data.saved ? 'Remove from saved' : 'Save'}</button>}>
           {data.scores ? <>
-            <p className="verdict"><b>{data.scores.overall}</b><span>{verdict(data.scores.overall)}<small>Overall, out of 100</small></span></p>
+            <p className="verdict"><Ring value={data.scores.overall} label="Overall" size={84} /><span>{verdict(data.scores.overall)}<small>Overall, out of 100</small></span></p>
+            <p>{fresh} of the top {Math.min(20, data.videos.length)} videos are less than a year old. {fresh >= 8 ? 'People still make and watch new ones.' : 'Mostly older videos rank, so a new one could stand out, or interest has faded.'}</p>
             <Meter label="Demand" value={data.scores.demand} hint={`The typical ranking video gets ${full(data.scores.medianViewsPerDay)} views a day`} />
             <Meter label="Competition" tone="hot" value={data.scores.competition} hint={`${pct(data.scores.bigChannelShare * 100)} from channels over 100K subscribers, ${pct(data.scores.exactTitleShare * 100)} with every word in the title`} />
             <Estimate><p>YouTube does not publish search volume, so this is worked out from the top {data.scores.sample} results.</p><ul><li><b>Demand</b> is the middle video’s lifetime views per day on a log scale, where 10,000 a day scores 100.</li><li><b>Competition</b> is 40% share of channels over 100K subscribers, 35% share of titles with every word, 25% middle view count of the top 10.</li><li><b>Overall</b> is 55% demand plus 45% of (100 minus competition).</li></ul><p>Old videos can make a fading topic look busy. Check the dates below.</p></Estimate>
@@ -37,9 +44,25 @@ export function Keywords({ q }: { q: string }) {
           <p className="meta">Phrases found in the titles and tags of the ranking videos.</p>
         </Section>
       </div>
-      <Section title="Videos that rank now" aside={<Link className="button small" to={`/workshop?topic=${encodeURIComponent(data.query)}`}>Plan a video on this</Link>}>{data.videos.length ? <VideoList videos={data.videos} /> : <Empty>No videos found. Try fewer words.</Empty>}</Section>
+      <Section title="Videos that rank now" aside={<div className="actions"><button className="button small" onClick={() => askCoach(`I am thinking about a video on "${data.query}". These titles rank now: ${data.videos.slice(0, 8).map((v) => `"${v.title}"`).join(', ')}. What angle is missing that would fit my channel?`)}>Ask the coach for an angle</button><Link className="button small primary" to={`/workshop?topic=${encodeURIComponent(data.query)}`}>Plan a video on this</Link></div>}><Tabs label="Sort by" value={sort} options={[['rank', 'Search order'], ['views', 'Most views'], ['new', 'Newest']]} onChange={setSort} />{data.videos.length ? <VideoList key={sort} videos={sorted} /> : <Empty>No videos found. Try fewer words.</Empty>}</Section>
     </>}
   </Page>
+}
+/** Saved keywords, with their scores side by side when asked for. */
+function Saved({ words }: { words: string[] }) {
+  const { status, reload } = useStatus()
+  const [rows, setRows] = useState<KeywordReport[]>([])
+  const compare = useAction(async () => {
+    setRows([])
+    try { for (const w of words.slice(0, 10)) { const r = await api<KeywordReport>(`/api/keyword?q=${encodeURIComponent(w)}`); setRows((old) => [...old, r].sort((a, b) => (b.scores?.overall ?? -1) - (a.scores?.overall ?? -1))) } } finally { reload() }
+  })
+  if (!words.length) return <Section title="Saved keywords"><Empty>Search for something above, then save the ones you want to come back to. Two or more can be compared here.</Empty></Section>
+  return <Section title="Saved keywords" aside={status.scores && words.length > 1 && <button className="button small" disabled={compare.busy} onClick={() => compare.run()}>{compare.busy ? `Checking ${rows.length + 1} of ${Math.min(10, words.length)}` : 'Compare them'}</button>}>
+    <div className="chips">{words.map((k) => <Link key={k} to={`/keywords?q=${encodeURIComponent(k)}`}>{k}</Link>)}</div>
+    {status.scores && words.length > 1 && !rows.length && <p className="meta">Comparing uses up to one of your 100 daily searches for each keyword{words.length > 10 && ', newest 10'}.</p>}
+    {compare.error && <Problem error={compare.error} />}
+    {rows.length > 0 && <><div className="scroll"><table className="data"><thead><tr><th>Keyword</th><th>Overall</th><th>Demand</th><th>Competition</th><th>Views a day</th></tr></thead><tbody>{rows.map((r) => <tr key={r.query}><th scope="row"><Link to={`/keywords?q=${encodeURIComponent(r.query)}`}>{r.query}</Link></th><td><b>{r.scores?.overall ?? 'Too few'}</b></td><td>{r.scores?.demand ?? ''}</td><td>{r.scores?.competition ?? ''}</td><td>{r.scores ? full(r.scores.medianViewsPerDay) : ''}</td></tr>)}</tbody></table></div><Estimate><p>Overall is 55% demand plus 45% of (100 minus competition). Open a keyword to see how its numbers were worked out.</p></Estimate></>}
+  </Section>
 }
 function ScoresOffOrThin() { return useStatus().status.scores ? <Empty>Too few results to score this one.</Empty> : <ScoresOff /> }
 
@@ -47,13 +70,14 @@ interface VideoReply { video: ScoredVideo; channel: Ch | null; checklist: Checkl
 export function VideoPage({ id }: { id: string }) {
   const [kw, setKw] = useState('')
   const [asked, setAsked] = useState('')
+  const scoresOn = useStatus().status.scores
   const { data, error, reload } = useApi<VideoReply>(`/api/video?id=${encodeURIComponent(id)}&keyword=${encodeURIComponent(asked)}`)
   const track = useAction(async () => { await api('/api/tracked', { json: { ref: data!.video.channelId } }); reload() })
   if (error) return <Page title="Video scorecard"><Problem error={error} retry={reload} /></Page>
   if (!data) return <Page title="Video scorecard"><Loading /></Page>
   const { video: v, channel, checklist } = data, s = v.scores
   return <Page title={v.title} lead={<><Link to={channelPath(v.channelId)}>{v.channelTitle}</Link>{channel?.subs != null && `, ${n(channel.subs)} subscribers`}. Posted {ago(v.publishedAt)}, {clock(v.durationSec)}{v.isShort && ', Short'}</>}
-    actions={<><YouTubeLink path={`watch?v=${v.id}`} id={v.id}>Watch</YouTubeLink>{!data.tracked && <button className="button" disabled={track.busy} onClick={() => track.run()}>Track channel</button>}</>}>
+    actions={<><button className="button primary" onClick={() => planLike(v)}>Plan my version</button><YouTubeLink path={`watch?v=${v.id}`} id={v.id}>Watch</YouTubeLink>{!data.tracked && <button className="button" disabled={track.busy} onClick={() => track.run()}>Track channel</button>}</>}>
     {track.error && <Problem error={track.error} />}
     <div className="split wide-left">
       <Section title={isSample(v.id) ? 'Sample numbers' : 'From YouTube'}><img className="hero-thumb" src={v.thumb} alt="" width={480} height={270} />
@@ -67,7 +91,7 @@ export function VideoPage({ id }: { id: string }) {
       </Section>
     </div>
     <div className="split">
-      <Section title="Packaging checklist" aside={<b className="tally">{checklist.items.filter((i) => i.ok).length} of {checklist.items.length}</b>}>
+      <Section title="Packaging checklist" aside={scoresOn ? <Ring value={checklist.score} label="Checklist score" size={54} /> : <b className="tally">{checklist.items.filter((i) => i.ok).length} of {checklist.items.length}</b>}>
         <form className="row tight" onSubmit={(e) => { e.preventDefault(); setAsked(kw.trim()) }}><input aria-label="Check for a keyword" placeholder="Check for a keyword" value={kw} onChange={(e) => setKw(e.target.value)} /><button className="button">Check</button></form>
         <ChecklistView list={checklist} /></Section>
       <Section title="Tags" aside={v.tags.length > 0 && <Copy text={v.tags.join(', ')} />}>{v.tags.length ? <div className="chips">{v.tags.map((t) => <Link key={t} to={`/keywords?q=${encodeURIComponent(t)}`}>{t}</Link>)}</div> : <Empty>This video has no public tags.</Empty>}
@@ -81,24 +105,29 @@ export function Standouts() {
   const [days, setDays] = useState<(typeof RANGES)[number][0]>('90')
   const [kind, setKind] = useState<'all' | 'long' | 'short'>('all')
   const { data, error, reload } = useApi<ScoredVideo[]>(`/api/standouts?days=${days}`)
-  const list = data?.filter((v) => kind === 'all' || v.isShort === (kind === 'short'))
+  const [sort, setSort] = useState<'mark' | 'new' | 'views'>('mark')
+  const list = data?.filter((v) => kind === 'all' || v.isShort === (kind === 'short')).sort((a, b) => sort === 'new' ? b.publishedAt.localeCompare(a.publishedAt) : sort === 'views' ? (b.views ?? 0) - (a.views ?? 0) : (b.scores?.multiple ?? 0) - (a.scores?.multiple ?? 0))
   return <Page title="Standouts" lead="Videos from channels you track that got at least twice that channel’s usual views. The idea did the work, not the channel’s size." actions={<Link className="button" to="/channels">Choose channels</Link>}>
-    <div className="filters"><Tabs label="Posted within" value={days} options={RANGES} onChange={setDays} /><Tabs label="Kind" value={kind} options={[['all', 'All'], ['long', 'Long'], ['short', 'Shorts']]} onChange={setKind} /></div>
-    {error ? <Problem error={error} retry={reload} /> : !list ? <Loading /> : <Section>{list.length ? <VideoList videos={list} /> : <Empty action={<Link className="button primary" to="/channels">Track more channels</Link>}>No standouts in this range. Track more channels in your niche, or pick a longer range.</Empty>}
+    <div className="filters"><Tabs label="Posted within" value={days} options={RANGES} onChange={setDays} /><Tabs label="Kind" value={kind} options={[['all', 'All'], ['long', 'Long'], ['short', 'Shorts']]} onChange={setKind} /><Tabs label="Sort by" value={sort} options={[['mark', 'Most above usual'], ['new', 'Newest'], ['views', 'Most views']]} onChange={setSort} /></div>
+    {error ? <Problem error={error} retry={reload} /> : !list ? <Loading /> : <Section>{list.length ? <VideoGrid key={`${days}${kind}${sort}`} videos={list} onPlan={planLike} /> : <Empty action={<Link className="button primary" to="/channels">Track more channels</Link>}>No standouts in this range. Track more channels in your niche, or pick a longer range.</Empty>}
       <Estimate><p>Each video’s views are divided by the middle view count of the same channel’s other recent uploads of the same kind. 2.0x means twice the usual.</p></Estimate></Section>}
   </Page>
 }
 
+const REGIONS: [string, string][] = [['US', 'the US'], ['GB', 'the UK'], ['CA', 'Canada'], ['AU', 'Australia'], ['IE', 'Ireland'], ['DE', 'Germany'], ['FR', 'France'], ['ES', 'Spain'], ['NL', 'the Netherlands'], ['BR', 'Brazil'], ['MX', 'Mexico'], ['IN', 'India'], ['PH', 'the Philippines'], ['JP', 'Japan'], ['KR', 'South Korea']]
 export function Trending() {
   const [text, setText] = useState('')
   const [topic, setTopic] = useState('')
   const [days, setDays] = useState<'1' | '7' | '30'>('7')
   const [cat, setCat] = useState<'20' | '10' | '1'>('20')
-  const { data, error, reload } = useApi<Video[]>(topic ? `/api/trending?topic=${encodeURIComponent(topic)}&days=${days}` : `/api/trending?category=${cat}`)
+  const [region, setRegion] = useState(() => REGIONS.some(([k]) => k === navigator.language.slice(-2)) ? navigator.language.slice(-2) : 'US')
+  const [kind, setKind] = useState<'all' | 'long' | 'short'>('all')
+  const { data, error, reload } = useApi<Video[]>(topic ? `/api/trending?topic=${encodeURIComponent(topic)}&days=${days}` : `/api/trending?category=${cat}&region=${region}`)
+  const list = data?.filter((v) => kind === 'all' || v.isShort === (kind === 'short')) ?? []
   return <Page title="Trending" lead="The most viewed recent videos on any topic, or YouTube’s own popular charts.">
     <form className="row" onSubmit={(e) => { e.preventDefault(); setTopic(text.trim()) }}><input aria-label="Topic" value={text} onChange={(e) => setText(e.target.value)} placeholder="A topic, for example: cozy farm game" /><button className="button primary">Show</button></form>
-    <div className="filters">{topic ? <><Tabs label="Posted within" value={days} options={[['1', '24 hours'], ['7', '7 days'], ['30', '30 days']]} onChange={setDays} /><button className="button small" onClick={() => { setTopic(''); setText('') }}>Back to charts</button></> : <Tabs label="Chart" value={cat} options={[['20', 'Gaming'], ['10', 'Music'], ['1', 'Film']]} onChange={setCat} />}</div>
-    {error ? <Problem error={error} retry={reload} /> : !data ? <Loading /> : <Section title={topic ? `Most viewed on “${topic}”` : 'Popular in the US'}>{data.length ? <VideoList videos={data} /> : <Empty>Nothing posted on that topic in this time. Try a longer range.</Empty>}</Section>}
+    <div className="filters">{topic ? <><Tabs label="Posted within" value={days} options={[['1', '24 hours'], ['7', '7 days'], ['30', '30 days']]} onChange={setDays} /><button className="button small" onClick={() => { setTopic(''); setText('') }}>Back to charts</button></> : <Tabs label="Chart" value={cat} options={[['20', 'Gaming'], ['10', 'Music'], ['1', 'Film']]} onChange={setCat} />}{!topic && <label className="pick">Country<select value={region} onChange={(e) => setRegion(e.target.value)}>{REGIONS.map(([k, v]) => <option key={k} value={k}>{v.replace(/^the /, '')}</option>)}</select></label>}<Tabs label="Kind" value={kind} options={[['all', 'All'], ['long', 'Long'], ['short', 'Shorts']]} onChange={setKind} /></div>
+    {error ? <Problem error={error} retry={reload} /> : !data ? <Loading /> : <Section title={topic ? `Most viewed on “${topic}”` : `Popular in ${REGIONS.find(([k]) => k === region)![1]}`} aside={topic ? <button className="button small" onClick={() => planVideo(topic, topic.slice(0, 100))}>Plan a video on this</button> : undefined}>{list.length ? <VideoGrid key={`${topic}${days}${cat}${region}${kind}`} videos={list} onPlan={planLike} /> : <Empty>{data.length ? 'None of that kind here. Choose All.' : topic ? 'Nothing posted on that topic in this time. Try a longer range.' : 'YouTube has no chart for this right now. Try another one.'}</Empty>}</Section>}
   </Page>
 }
 
@@ -106,6 +135,9 @@ interface TrackedReply { channel: Ch; last30: number; usual: number | null; rece
 export function Channels() {
   const { data, error, reload } = useApi<TrackedReply[]>('/api/tracked')
   const [text, setText] = useState('')
+  const [sort, setSort] = useState<'added' | 'subs' | 'busy' | 'usual'>('added')
+  const rank = (t: TrackedReply) => (sort === 'subs' ? t.channel.subs : sort === 'busy' ? t.last30 : t.usual) ?? -1
+  const sorted = sort === 'added' ? data ?? [] : [...data ?? []].sort((a, b) => rank(b) - rank(a))
   const add = useAction(async () => { await api('/api/tracked', { json: { ref: text } }); setText(''); reload() })
   const drop = useAction(async (id: string) => { await api(`/api/tracked?id=${encodeURIComponent(id)}`, { method: 'DELETE' }); reload() })
   const { status } = useStatus()
@@ -113,7 +145,8 @@ export function Channels() {
     <form className="row" onSubmit={(e) => { e.preventDefault(); void add.run() }}><input aria-label="Channel to track" value={text} onChange={(e) => setText(e.target.value)} placeholder="@handle or channel link" /><button className="button primary" disabled={add.busy}>{add.busy ? 'Adding' : 'Track'}</button></form>
     {status.demo && <p className="meta">Sample channels you can add: @sample-kettle, @sample-marlow, @sample-tiny</p>}
     {(add.error ?? drop.error) && <Problem error={(add.error ?? drop.error)!} />}
-    {error ? <Problem error={error} retry={reload} /> : !data ? <Loading /> : data.length === 0 ? <Section><Empty>No channels yet. Add three or more that make videos like yours.</Empty></Section> : <div className="channel-grid">{data.map((t) => <Section key={t.channel.id}>
+    {data && data.length > 1 && <div className="filters"><Tabs label="Sort by" value={sort} options={[['added', 'As added'], ['subs', 'Subscribers'], ['busy', 'Most uploads'], ...(status.scores ? [['usual', 'Usual views']] as ['usual', string][] : [])]} onChange={setSort} /></div>}
+    {error ? <Problem error={error} retry={reload} /> : !data ? <Loading /> : data.length === 0 ? <Section><Empty>No channels yet. Add three or more that make videos like yours.</Empty></Section> : <div className="channel-grid">{sorted.map((t) => <Section key={t.channel.id}>
       <div className="channel-head"><img src={t.channel.thumb} alt="" width={44} height={44} /><div><h2><Link to={channelPath(t.channel.id)}>{t.channel.title}</Link></h2><span className="meta">{n(t.channel.subs)} subscribers</span></div><button className="button small" disabled={drop.busy} onClick={() => drop.run(t.channel.id)} aria-label={`Stop tracking ${t.channel.title}`}>Remove</button></div>
       <dl className="stats small"><div><dt>Uploads in 30 days</dt><dd>{t.last30}</dd></div>{t.usual !== null && <div><dt>Usual views (estimate)</dt><dd>{n(t.usual)}</dd></div>}</dl>
       {status.scores ? <MarkChart videos={t.recent} compact /> : <VideoList videos={t.recent} limit={3} channel={false} />}

@@ -8,7 +8,7 @@ import { fake, json, temp } from './helpers.ts'
 const srv = await fake((req, body, res) => {
   if (req.url!.startsWith('/youtube')) return req.headers['x-goog-api-key'] === 'good-youtube-key' ? json(res, { items: [] }) : json(res, { error: { details: [{ reason: 'API_KEY_INVALID' }] } }, 400)
   if (req.url === '/token') return json(res, { error: body.toString().includes('good-secret') ? 'invalid_grant' : 'invalid_client' }, 400)
-  if (req.url === '/v2/oauth/token/') return body.toString().includes('good-tiktok') ? json(res, { access_token: 'x' }) : json(res, { error: 'invalid_client' })
+  if (req.url === '/v2/oauth/token/') return body.toString().includes('good-tiktok') ? json(res, { access_token: 'x' }) : body.toString().includes('login-only') ? json(res, { error: 'unauthorized_client' }) : body.toString().includes('tiktok-down') ? json(res, { error: 'server_error' }) : json(res, { error: 'invalid_client' })
   if (req.url!.startsWith('/v1/models')) return req.headers.authorization === 'Bearer good-claude-key' ? json(res, { data: [], has_more: false }) : json(res, { type: 'error', error: { type: 'authentication_error', message: 'no' } }, 401)
   json(res, {}, 404)
 })
@@ -28,6 +28,8 @@ test('a refused key is not saved', async () => {
   assert.equal(existsSync(file), false)
 })
 test('good keys are saved, tidied, and never sent back', async () => {
+  assert.equal((await save({ TIKTOK_CLIENT_KEY: 'some-key', TIKTOK_CLIENT_SECRET: 'tiktok-down' })).status, 502)
+  assert.equal((await save({ TIKTOK_CLIENT_KEY: 'some-key', TIKTOK_CLIENT_SECRET: 'login-only' })).status, 200) // right key, but TikTok gives app-only tokens to research apps alone
   const r = await save({ YOUTUBE_API_KEY: ' YOUTUBE_API_KEY="good-youtube-key" ', GOOGLE_CLIENT_ID: ID, GOOGLE_CLIENT_SECRET: 'good-secret', ANTHROPIC_API_KEY: 'good-claude-key', TIKTOK_CLIENT_KEY: 'some-key', TIKTOK_CLIENT_SECRET: 'good-tiktok' })
   assert.equal(r.status, 200, r.text)
   const text = readFileSync(file, 'utf8')

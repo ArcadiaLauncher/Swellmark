@@ -24,7 +24,7 @@ export async function status(): Promise<Status> {
     demo: config.demo, scores: config.scores, youtubeKey: Boolean(config.youtubeKey), savedKeys: savedKeys(),
     google: { configured: googleConfigured(), connected: googleConnected(), channelTitle: getSetting('my_title'), project: /^(\d+)-/.exec(config.googleClientId)?.[1] ?? null },
     tiktok: tiktokStatus(),
-    workshopAi: config.workshopAi,
+    ai: config.ai,
     claude: { connected: config.claude, model: config.claudeModel, spentUsd: spentUsd(), limitUsd: config.claudeLimitUsd },
     quota: { search: use('search'), upload: use('upload'), general: use('general') },
     myChannelId: myChannelId(), uploadFolder: config.uploadFolder,
@@ -116,8 +116,8 @@ export async function alerts() {
 }
 export const markSeen = (ids: string[]) => { for (const id of ids) db.prepare('INSERT OR IGNORE INTO seen_alerts VALUES (?, ?)').run(id, Date.now()) }
 
-export async function trending(topic: string, days: number, category: string) {
-  return topic.trim() ? source.search(topic.trim(), { order: 'viewCount', publishedAfter: new Date(Date.now() - days * DAY).toISOString() }) : source.chart(category)
+export async function trending(topic: string, days: number, category: string, region = 'US') {
+  return topic.trim() ? source.search(topic.trim(), { order: 'viewCount', publishedAfter: new Date(Date.now() - days * DAY).toISOString() }) : source.chart(category, region)
 }
 
 // --- My channel ---

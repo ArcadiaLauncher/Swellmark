@@ -2,9 +2,10 @@ import { ArrowUpRight } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { nextPiece } from '../../../shared/metrics.ts'
 import type { SavedTikTok, TikTokDraft } from '../../../shared/types.ts'
-import { splitTags, useDraft } from '../draft.ts'
+import { planVideo, splitTags, useDraft } from '../draft.ts'
+import { AiNote } from '../ai.tsx'
 import { ago, api, ApiError, bytes, useAction, useApi } from '../lib.ts'
-import { Copy, Empty, Link, Loading, Page, Problem, Section, useStatus } from '../ui.tsx'
+import { Copy, Empty, FileDrop, Link, Loading, Page, Problem, Section, useStatus } from '../ui.tsx'
 import { Confirm } from './upload.tsx'
 
 const search = (q: string) => `https://www.tiktok.com/search/video?${new URLSearchParams({ q })}`
@@ -23,7 +24,7 @@ export function TikTokFind() {
       <Section title="Saved videos">
         {saved.error ? <Problem error={saved.error} retry={saved.reload} /> : !saved.data ? <Loading rows={2} /> : !saved.data.length ? <Empty>Nothing saved yet. Copy a link in TikTok and paste it on this page.</Empty>
           : <ul className="terms saved">{saved.data.map((v) => <li key={v.id}><div><strong>@{v.author}</strong>{v.note && <p>{v.note}</p>}<span className="meta">Saved {ago(v.savedAt)}</span></div>
-            <div className="actions"><a className="button small" href={v.url} target="_blank" rel="noreferrer">Open <ArrowUpRight aria-hidden /></a><button className="button small" disabled={drop.busy} aria-label={`Remove video by ${v.author}`} onClick={() => drop.run(v.id)}>Remove</button></div></li>)}</ul>}
+            <div className="actions"><a className="button small" href={v.url} target="_blank" rel="noreferrer">Open <ArrowUpRight aria-hidden /></a><button className="button small" onClick={() => planVideo(`A video that uses what works in a TikTok by @${v.author}${v.note ? `: ${v.note}` : ''}. In mine: `)}>Use this idea</button><button className="button small" disabled={drop.busy} aria-label={`Remove video by ${v.author}`} onClick={() => drop.run(v.id)}>Remove</button></div></li>)}</ul>}
         {drop.error && <Problem error={drop.error} />}
       </Section>
       <div>
@@ -49,6 +50,8 @@ export function TikTokPost() {
   const d = useDraft()
   const past = useApi<TikTokDraft[]>('/api/tiktok/drafts')
   const [caption, setCaption] = useState(() => [d.title, splitTags(d.tags).slice(0, 5).map((t) => `#${t.replace(/[^\p{L}\p{N}_]/gu, '')}`).filter((t) => t.length > 1).join(' ')].filter(Boolean).join(' '))
+  const [about, setAbout] = useState(d.topic || d.title)
+  const write = useAction(async () => { const r = await api<{ text: string }>('/api/ai/helper', { json: { kind: 'caption', topic: about, keyword: d.keyword, audience: d.audience } }); setCaption(r.text.slice(0, 2200)) })
   const [file, setFile] = useState<File | null>(null)
   const [asking, setAsking] = useState(false)
   const [live, setLive] = useState<TikTokDraft | null>(null)
@@ -85,7 +88,9 @@ export function TikTokPost() {
     <div className="split">
       <Section title="Caption"><div className="form">
         <label>Caption and hashtags <small>{caption.length} of 2,200</small><textarea rows={5} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="The boss was NOT supposed to do that #roblox" /></label>
-        <Copy text={caption} />
+        <label>What happens in the video <small>for writing the caption</small><textarea rows={2} maxLength={4000} value={about} onChange={(e) => setAbout(e.target.value)} placeholder="I open the last chest and the kraken wakes up" /></label>
+        <div className="actions"><button className="button" disabled={write.busy || about.trim().length < 3} onClick={() => write.run()}>{write.busy ? 'Writing' : 'Write a caption'}</button><Copy text={caption} /></div>
+        <AiNote busy={write.busy} />{write.error && <Problem error={write.error} />}
       </div></Section>
       <div>
         <Section title="Post on TikTok’s page"><p>Copy the caption, then choose your video there. You can post publicly or schedule it.</p><a className="button primary" href="https://www.tiktok.com/tiktokstudio/upload" target="_blank" rel="noreferrer">Open TikTok upload <ArrowUpRight aria-hidden /></a></Section>
@@ -93,7 +98,7 @@ export function TikTokPost() {
           {!tiktok.connected ? <><p>Swellmark can send the video to your TikTok inbox. You finish and post it in the TikTok app. This needs a free TikTok developer app.</p><Link className="button" to="/settings#tiktok">Set up TikTok</Link></> : <div className="form">
             {live && <><p role="status"><b>{live.status === 'in_inbox' ? 'It is in your TikTok inbox. Open the TikTok app, tap the message, paste the caption and post.' : live.status === 'processing' ? 'Sent. TikTok is checking it.' : `Sending ${live.fileName}`}</b></p>
               {uploading && <div className="progress" role="progressbar" aria-label="Upload progress" aria-valuenow={Math.round((live.received / live.size) * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${(live.received / live.size) * 100}%` }} /></div>}</>}
-            {!send.busy && <><label className="filebox">Video file<input type="file" accept="video/mp4,video/quicktime,video/webm,.mov" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setLive(null) }} />{file && <small>{bytes(file.size)}</small>}</label>
+            {!send.busy && <><FileDrop label="Choose your video" accept="video/mp4,video/quicktime,video/webm,.mov" file={file} onFile={(f) => { setFile(f); setLive(null) }} />
               <button className="button primary" disabled={!file} onClick={() => setAsking(true)}>Send draft</button></>}
             <p className="meta">Goes to {tiktok.name ?? 'your TikTok account'}. TikTok allows 5 unposted drafts a day.</p>
           </div>}

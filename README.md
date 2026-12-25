@@ -51,7 +51,7 @@ There are two separate ways to use Claude.
 
 **From the Claude app or Claude Code (uses your normal Claude plan).** Claude can research keywords, audit channels and upload videos for you. See "Connect Claude" below.
 
-**Inside Swellmark (paid by use).** The coach and thumbnail review, and the workshop if you choose Claude for it, need a [Claude Console](https://platform.claude.com/) account, which is billed separately. In Settings press **Open Claude's key page**, create a key and copy it, or run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and set `CLAUDE_AUTH=profile` in `.env.local` (**File > Open keys file**). It uses Claude Opus 5.6 at $4 per million tokens in and $20 out, only when you press a button. It stops at the monthly limit in Settings (default $5), by Swellmark's own estimate. Set a limit in the Console too.
+**Inside Swellmark (paid by use).** Only needed if you choose Claude instead of Qwen for writing, coaching and thumbnail reviews. It needs a [Claude Console](https://platform.claude.com/) account, which is billed separately. In Settings press **Open Claude's key page**, create a key and copy it, or run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and set `CLAUDE_AUTH=profile` in `.env.local` (**File > Open keys file**). It uses Claude Opus 5.6 at $4 per million tokens in and $20 out, only when you press a button. It stops at the monthly limit in Settings (default $5), by Swellmark's own estimate. Set a limit in the Console too.
 
 ### 4. TikTok drafts (free, optional)
 
@@ -64,9 +64,9 @@ Searching TikTok, saving videos and posting on TikTok's own page need no keys. K
 
 TikTok does not approve apps that only post to your own account, so stay in the Sandbox. TikTok decides what a Sandbox may send.
 
-## Workshop with Qwen
+## Writing and coaching with Qwen
 
-The workshop writes ideas, titles, descriptions, tags and scripts with Qwen, which runs on your own PC through [Ollama](https://ollama.com/download). It is free and private. Install Ollama, run `ollama pull qwen3:14b` once (about 9 GB), and Swellmark finds it and starts Ollama when needed. To use Claude instead, choose it under **Settings > Workshop**.
+Qwen writes in the workshop, answers in the coach and reviews thumbnails. It runs on your own PC through [Ollama](https://ollama.com/download). It is free and private. Install Ollama, run `ollama pull qwen3:14b` once (about 9 GB), and Swellmark finds it and starts Ollama when needed. For thumbnail reviews, also run `ollama pull qwen3-vl:8b` (about 6 GB). To use Claude instead, choose it under **Settings > Writing and coaching**.
 
 ## Voiceovers
 

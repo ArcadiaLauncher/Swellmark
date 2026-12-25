@@ -60,7 +60,7 @@ app.delete('/api/tracked', (c) => { s.untrack(q(c, 'id')); return c.json({ ok: t
 app.get('/api/standouts', async (c) => c.json(await s.standouts(Number(q(c, 'days')) || 90, Number(q(c, 'min')) || 2)))
 app.get('/api/alerts', async (c) => c.json(await s.alerts()))
 app.post('/api/alerts/seen', async (c) => { s.markSeen(z.object({ ids: z.array(z.string()).max(500) }).parse(await body(c)).ids); return c.json({ ok: true }) })
-app.get('/api/trending', async (c) => c.json(await s.trending(q(c, 'topic'), Math.min(30, Number(q(c, 'days')) || 7), /^\d*$/.test(q(c, 'category')) ? q(c, 'category') : '')))
+app.get('/api/trending', async (c) => c.json(await s.trending(q(c, 'topic'), Math.min(30, Number(q(c, 'days')) || 7), /^\d*$/.test(q(c, 'category')) ? q(c, 'category') : '', /^[A-Z]{2}$/.test(q(c, 'region')) ? q(c, 'region') : 'US')))
 app.get('/api/dashboard', async (c) => c.json(await s.dashboard()))
 app.post('/api/my-channel', async (c) => { const ch = await s.findChannel(ref.parse(await body(c)).ref); s.setMyChannel(ch); return c.json(ch) })
 app.get('/api/audit', async (c) => c.json(await s.auditOf(q(c, 'id') || undefined)))
@@ -68,14 +68,16 @@ app.get('/api/timing', async (c) => c.json(await s.timing(q(c, 'tz') || 'UTC', q
 app.post('/api/checklist', async (c) => c.json(checklist(z.object({ title: z.string(), description: z.string(), tags: z.array(z.string()), isShort: z.boolean().optional(), keyword: z.string().optional() }).parse(await body(c)))))
 
 app.get('/api/qwen', async (c) => c.json(await qwenState()))
-app.post('/api/ai/helper', async (c) => { const i = helperInput.parse(await body(c)); return c.json(await helper(i, await s.aiContext(i.keyword))) })
+app.post('/api/ai/helper', async (c) => { const i = helperInput.parse(await body(c)); return c.json(await helper(i, await s.aiContext(i.keyword), c.req.raw.signal)) })
 app.post('/api/ai/thumbnail', async (c) => {
   const i = z.object({ image: z.string().max(7_000_000, 'That picture is too large to review.'), type: z.enum(['image/jpeg', 'image/png', 'image/webp']), title: z.string().max(200) }).parse(await body(c))
-  return c.json(await critique(i.image, i.type, i.title))
+  return c.json(await critique(i.image, i.type, i.title, c.req.raw.signal))
 })
 app.post('/api/ai/coach', async (c) => {
   const input = coachInput.parse(await body(c))
-  const gen = coach(input, await s.aiContext())
+  const stop = new AbortController()
+  c.req.raw.signal.addEventListener('abort', () => stop.abort())
+  const gen = coach(input, await s.aiContext(), stop.signal)
   const first = await gen.next() // problems before the first word become a normal error message
   const enc = new TextEncoder()
   return c.body(new ReadableStream({
@@ -83,7 +85,7 @@ app.post('/api/ai/coach', async (c) => {
     async pull(ctl) {
       try { const n = await gen.next(); if (n.done) ctl.close(); else ctl.enqueue(enc.encode(n.value)) } catch (e) { ctl.enqueue(enc.encode(`\n\n${(e as Error).message}`)); ctl.close() }
     },
-    async cancel() { await gen.return(undefined) },
+    async cancel() { stop.abort(); await gen.return(undefined) },
   }), 200, { 'Content-Type': 'text/plain; charset=utf-8' })
 })
 

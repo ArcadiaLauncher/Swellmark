@@ -11,6 +11,6 @@ export interface Source {
   /** Accepts a channel ID, @handle or channel link. */
   findChannel(ref: string): Promise<Channel | null>
   uploads(channelId: string, max?: number): Promise<Video[]>
-  chart(category: string): Promise<Video[]>
+  chart(category: string, region?: string): Promise<Video[]>
 }
 export const source: Source = config.demo ? demoSource : liveSource

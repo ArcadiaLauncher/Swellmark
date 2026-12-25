@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+### Added
+- The coach and thumbnail reviews can use Qwen on your own computer, free and private. Reviews need the `qwen3-vl` model.
+- Coach: chats are kept, answers can be stopped, copied, asked again or turned into a video plan, and other pages can send it a question.
+- Overview: a goal for your next subscriber mark, changes against the two weeks before, and a "Do next" list.
+- Workshop: fill in the whole draft at once, ask for a change to an answer, stop an answer.
+- Keywords: compare saved keywords side by side, sort results, and see how many ranking videos are recent.
+- Trending: choose a country, and Shorts or long videos.
+- Upload and Best time: schedule for your best slot with one press.
+- Thumbnail: ready colour sets, picture zoom and position, and your title as the words.
+- TikTok: Qwen can write the caption.
+- Ctrl+K jumps to the search box. Video files can be dropped onto the page.
+
+### Changed
+- New look: a channel header on Overview, large thumbnails on Standouts and Trending, score rings, and tidier menus.
+- The coach and thumbnail reviews use Qwen unless you choose Claude in Settings.
+- Your draft is kept after closing the app.
+- Audit to-dos now say what to do.
+
+### Fixed
+- Settings no longer refuses a correct TikTok client key and secret.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

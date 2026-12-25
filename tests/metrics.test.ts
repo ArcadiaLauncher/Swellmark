@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { audit, bestTime, checklist, localSlot, median, relatedTerms, scoreKeyword, scoreVideo, tagChars } from '../shared/metrics.ts'
+import { audit, bestTime, checklist, freshCount, halfChange, localSlot, nextSlot, median, relatedTerms, scoreKeyword, scoreVideo, tagChars } from '../shared/metrics.ts'
 import type { Channel, Video } from '../shared/types.ts'
 
 const NOW = Date.parse('2026-12-20T12:00:00Z')
@@ -63,4 +63,23 @@ test('audit lists problems first and handles empty channels', () => {
   assert.ok(a.score >= 0 && a.score <= 100 && !a.findings[0].ok)
   assert.deepEqual(audit(ch, [], NOW).findings, [])
   assert.doesNotThrow(() => audit(ch, steady.map((v) => ({ ...v, views: null })), NOW))
+})
+test('an audit to-do says what to do', () => {
+  const ch: Channel = { id: 'c', title: 'C', handle: '', description: '', thumb: '', subs: 1, views: 1, videoCount: 1, createdAt: '', uploads: '' }
+  const titles = (a: ReturnType<typeof audit>) => a.findings.find((f) => f.id === 'about')!.title
+  assert.equal(titles(audit(ch, steady, NOW)), 'Write a channel description')
+  assert.equal(titles(audit({ ...ch, description: 'x'.repeat(100) }, steady, NOW)), 'Channel description')
+})
+test('the next slot is always ahead, even on the same day', () => {
+  const thu = new Date(2026, 11, 24, 15, 30) // a Thursday
+  assert.deepEqual(nextSlot({ day: 4, block: 5 }, thu), new Date(2026, 11, 24, 20))
+  assert.deepEqual(nextSlot({ day: 4, block: 4 }, thu), new Date(2026, 11, 31, 16), 'less than an hour away')
+  assert.deepEqual(nextSlot({ day: 2, block: 0 }, thu), new Date(2026, 11, 29, 0))
+})
+test('change between two halves', () => {
+  assert.equal(halfChange([10, 10, 15, 15]), 50); assert.equal(halfChange([99, 10, 5]), -50)
+  assert.equal(halfChange([0, 0, 5, 5]), null); assert.equal(halfChange([]), null)
+})
+test('fresh videos are counted in the top 20 only', () => {
+  assert.equal(freshCount([vid('a', 10, 1), vid('b', 400, 1), ...Array.from({ length: 30 }, (_, i) => vid(`${i}`, 5, 1))], NOW), 19)
 })
