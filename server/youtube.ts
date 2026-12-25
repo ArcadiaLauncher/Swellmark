@@ -7,7 +7,7 @@ import { accessToken, googleError } from './google.ts'
 import type { Source } from './source.ts'
 
 const HOUR = 3_600_000
-const NAMES: Record<Bucket, string> = { search: 'searches', upload: 'uploads', general: 'YouTube lookups' }
+const NAMES: Record<Bucket, string> = { search: 'searches', general: 'YouTube lookups' }
 
 export function spend(bucket: Bucket, units = 1) {
   const day = pacificDay()

@@ -7,13 +7,13 @@
 ## Rules that shaped the design (read from Google's docs, 24 Dec 2026)
 
 - **Custom scores need Google's approval.** YouTube's API rules ban metrics calculated from its data (views per hour, outlier multiples, keyword scores) until Google accepts the app for "Analytics & Reporting" use. So scores are fully on with sample data, and off with real data until you switch them on after approval.
-- **Daily limits:** 100 searches, 100 uploads, 10,000 units for everything else. Every answer is cached and counted.
+- **Daily limits:** 100 searches, 10,000 units for everything else. Every answer is cached and counted.
 - **No scraping.** Nothing is read out of YouTube's pages. The extension takes only the video ID or search words from the address bar.
 - **Statistics are deleted after 30 days** unless Google approves longer.
 
 ## Feature checklist
 
-Needs: **K** = YouTube Data API key, **S** = Google sign-in (YouTube Analytics and uploads), **C** = Claude, **A** = Google's approval for custom scores with real data, **-** = nothing.
+Needs: **K** = YouTube Data API key, **S** = Google sign-in (YouTube Analytics), **C** = Claude, **A** = Google's approval for custom scores with real data, **-** = nothing.
 
 | # | Feature | Needs | Milestone |
 |---|---|---|---|
@@ -31,7 +31,7 @@ Needs: **K** = YouTube Data API key, **S** = Google sign-in (YouTube Analytics a
 | 12 | Ideas, titles, descriptions, tags, scripts | C | 2 |
 | 13 | Coach that knows your channel numbers | C | 2 |
 | 14 | Thumbnail checker and simple thumbnail maker | -, C for the critique | 2 |
-| 15 | Upload to YouTube: details, thumbnail, schedule, resume | S | 3 |
+| 15 | Post to YouTube and TikTok through Buffer: details, schedule | Buffer key | 3 |
 | 16 | Use it from the Claude app: research, audits, uploads | - | 3 |
 | 17 | Browser extension with the scorecard on YouTube pages | K A | 4 |
 | 18 | Export and delete your data | - | 1 |

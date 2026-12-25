@@ -1,13 +1,11 @@
 // TikTok, through its official APIs only. TikTok has no public search for apps, so searching opens TikTok itself
-// and the videos worth keeping are saved here by link. The user's own followers and video numbers come from its Display API. Uploads go to the user's TikTok inbox as drafts.
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { open, stat } from 'node:fs/promises'
+// and the videos worth keeping are saved here by link. The user's own followers and video numbers come from its Display API. Posting goes through Buffer (buffer.ts).
+import { createHash, randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { hashtagsIn, nextPiece, scoreVideo, tiktokPieces } from '../shared/metrics.ts'
-import type { SavedTikTok, TikTokAccount, TikTokDraft, TikTokVideo } from '../shared/types.ts'
+import { hashtagsIn, scoreVideo } from '../shared/metrics.ts'
+import type { SavedTikTok, TikTokAccount, TikTokVideo } from '../shared/types.ts'
 import { AppError, config } from './config.ts'
-import { fileInFolder } from './files.ts'
 
 // Its own file, because nothing here is sample data: it must survive the switch from sample to real YouTube data.
 const db = new DatabaseSync(path.join(config.dataDir, 'tiktok.db'))
@@ -16,11 +14,10 @@ db.exec(`
   PRAGMA busy_timeout = 4000;
   CREATE TABLE IF NOT EXISTS sign_in (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS saved (id TEXT PRIMARY KEY, record TEXT NOT NULL, at INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY, publish_id TEXT NOT NULL, url TEXT NOT NULL, record TEXT NOT NULL, at INTEGER NOT NULL);
+  DROP TABLE IF EXISTS drafts;
   CREATE TABLE IF NOT EXISTS mine (id INTEGER PRIMARY KEY CHECK (id = 1), owner TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS followers (owner TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (owner, day));
 `)
-db.prepare('DELETE FROM drafts WHERE at < ?').run(Date.now() - 29 * 86_400_000)
 
 // --- Search and saved videos ---
 export const searchUrl = (q: string) => `https://www.tiktok.com/search/video?${new URLSearchParams({ q: q.trim().slice(0, 100) })}`
@@ -48,13 +45,9 @@ export async function saveTikTok(link: string, note = ''): Promise<SavedTikTok> 
 export const dropTikTok = (id: string) => { db.prepare('DELETE FROM saved WHERE id = ?').run(id) }
 
 // --- Sign-in ---
-interface Tokens { access: string; refresh: string; expires: number; name: string | null; /** What the user allowed. Missing in sign-ins from before 0.9, which could only send drafts. */ scope?: string }
-const STATS = ['user.info.stats', 'video.list'], DRAFTS = ['video.upload']
-/** TikTok refuses the whole sign-in when the developer app lacks one of these, so each half can also be asked for alone. */
-const SCOPES = { all: [...STATS, ...DRAFTS], stats: STATS, drafts: DRAFTS }
-export type TikTokWant = keyof typeof SCOPES
-export const tiktokWant = (s: string | null | undefined): TikTokWant => (s === 'stats' || s === 'drafts' ? s : 'all')
-const allows = (t: Tokens | null, need: string[]) => { const has = (t?.scope ?? 'video.upload').split(/[,\s]+/); return t !== null && need.every((s) => has.includes(s)) }
+interface Tokens { access: string; refresh: string; expires: number; name: string | null; /** What the user allowed. Missing in sign-ins from before 0.9, which did not ask for numbers. */ scope?: string }
+const STATS = ['user.info.stats', 'video.list']
+const showsStats = (t: Tokens | null) => { const has = (t?.scope ?? '').split(/[,\s]+/); return STATS.every((s) => has.includes(s)) }
 const redirect = () => `http://127.0.0.1:${config.port}/auth/tiktok/callback`
 /** Goes up with every sign-in and sign-out, so numbers still loading for the old account are dropped. */
 let account = 0
@@ -63,9 +56,9 @@ const tokens = () => { const r = db.prepare('SELECT value FROM sign_in').get() a
 const keep = (t: Tokens | null) => { if (t) db.prepare('INSERT OR REPLACE INTO sign_in VALUES (1, ?)').run(JSON.stringify(t)); else db.exec('DELETE FROM sign_in') }
 
 export const tiktokConfigured = () => Boolean(config.tiktokKey && config.tiktokSecret)
-export const tiktokStatus = () => { const t = tokens(); return { configured: tiktokConfigured(), connected: tiktokConfigured() && t !== null, name: t?.name ?? null, stats: tiktokConfigured() && allows(t, STATS), drafts: tiktokConfigured() && allows(t, DRAFTS) } }
+export const tiktokStatus = () => { const t = tokens(); return { configured: tiktokConfigured(), connected: tiktokConfigured() && t !== null, name: t?.name ?? null, stats: tiktokConfigured() && showsStats(t) } }
 
-export function tiktokSignInUrl(want: TikTokWant = 'all') {
+export function tiktokSignInUrl() {
   if (!tiktokConfigured()) throw new AppError('tiktok_not_set_up', 'Add your TikTok client key and client secret in Settings first.')
   const verifier = randomBytes(48).toString('base64url')
   const state = randomBytes(16).toString('hex')
@@ -73,7 +66,7 @@ export function tiktokSignInUrl(want: TikTokWant = 'all') {
   pending.set(state, { verifier, at: Date.now() })
   // TikTok's desktop sign-in wants the challenge in hex, unlike the base64url everyone else uses.
   return `https://www.tiktok.com/v2/auth/authorize/?${new URLSearchParams({
-    client_key: config.tiktokKey, scope: ['user.info.basic', ...SCOPES[want]].join(','), response_type: 'code', redirect_uri: redirect(), state,
+    client_key: config.tiktokKey, scope: ['user.info.basic', ...STATS].join(','), response_type: 'code', redirect_uri: redirect(), state,
     code_challenge: createHash('sha256').update(verifier).digest('hex'), code_challenge_method: 'S256',
   })}`
 }
@@ -128,22 +121,15 @@ export async function disconnectTikTok() {
 }
 
 const REASONS: Record<string, string> = {
-  spam_risk_too_many_pending_share: 'You have 5 unposted drafts from the last 24 hours, which is TikTok’s limit. Post or delete some in TikTok, or wait a day.',
-  scope_not_authorized: 'TikTok has not allowed this app to send videos. Add the video.upload permission on the TikTok developer site, then connect again in Settings.',
   access_token_invalid: 'Your TikTok sign-in has ended. Connect again in Settings.',
   rate_limit_exceeded: 'TikTok is getting too many requests. Wait a minute and try again.',
-  file_format_check_failed: 'TikTok does not accept this file type. Use MP4, MOV or WebM.',
-  duration_check_failed: 'The video is too long or too short for your TikTok account.',
-  frame_rate_check_failed: 'TikTok needs between 23 and 60 frames per second.',
-  picture_size_check_failed: 'The picture is too small or too large for TikTok.',
-  auth_removed: 'Swellmark’s access was removed in TikTok. Connect again in Settings.',
 }
 async function call<T>(where: string, token: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${config.tiktokBase}${where}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': where.startsWith('/v2/post/') ? 'application/json; charset=UTF-8' : 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000) })
+  const res = await fetch(`${config.tiktokBase}${where}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000) })
     .catch(() => { throw new AppError('offline', 'Could not reach TikTok. Check your internet connection and try again.', 502) })
   const r = await res.json().catch(() => null) as { data?: T; error?: { code?: string; message?: string } } | null
   const code = r?.error?.code ?? (res.ok ? 'ok' : String(res.status))
-  if (code === 'scope_not_authorized' && !where.startsWith('/v2/post/')) throw new AppError('tiktok_stats_off', STATS_OFF, 403)
+  if (code === 'scope_not_authorized') throw new AppError('tiktok_stats_off', STATS_OFF, 403)
   if (code !== 'ok' || !r?.data) throw new AppError('tiktok', REASONS[code] ?? `TikTok answered: ${r?.error?.message || code}`, res.status === 401 ? 401 : res.status === 429 ? 429 : 502)
   return r.data
 }
@@ -204,66 +190,4 @@ export async function myTikTok(): Promise<TikTokAccount> {
   return { ...mine, videos: mine.videos.map((v) => ({ ...v, scores: config.scores ? scoreVideo(v, mine.videos) : null })), days }
 }
 
-// --- Drafts ---
-export const TIKTOK_EXT = ['.mp4', '.mov', '.webm']
-type Row = { publish_id: string; url: string; record: string }
-const load = (id: string) => {
-  const r = db.prepare('SELECT publish_id, url, record FROM drafts WHERE id = ?').get(id) as Row | undefined
-  if (!r) throw new AppError('no_upload', 'That TikTok upload was not found.', 404)
-  return { publishId: r.publish_id, url: r.url, rec: JSON.parse(r.record) as TikTokDraft }
-}
-const save = (rec: TikTokDraft) => { db.prepare('UPDATE drafts SET record = ? WHERE id = ?').run(JSON.stringify(rec), rec.id); return rec }
-export const tiktokDrafts = () => (db.prepare('SELECT record FROM drafts ORDER BY at DESC LIMIT 50').all() as { record: string }[]).map((r) => JSON.parse(r.record) as TikTokDraft)
-
-export async function startDraft(file: { name: string; size: number }): Promise<TikTokDraft> {
-  const ext = path.extname(file.name).toLowerCase()
-  if (!TIKTOK_EXT.includes(ext)) throw new AppError('not_video', 'TikTok accepts MP4, MOV and WebM files.')
-  if (!file.size) throw new AppError('empty_file', 'That file is empty.')
-  if (file.size > 4 * 1024 ** 3) throw new AppError('too_big', 'TikTok allows files up to 4 GB.')
-  const { piece, count } = tiktokPieces(file.size)
-  const d = await call<{ publish_id: string; upload_url: string }>('/v2/post/publish/inbox/video/init/', await accessToken(), { source_info: { source: 'FILE_UPLOAD', video_size: file.size, chunk_size: piece, total_chunk_count: count } })
-  const rec: TikTokDraft = { id: randomUUID(), fileName: path.basename(file.name), size: file.size, received: 0, piece, count, status: 'uploading', error: null, createdAt: new Date().toISOString() }
-  db.prepare('INSERT INTO drafts VALUES (?, ?, ?, ?, ?)').run(rec.id, d.publish_id, d.upload_url, JSON.stringify(rec), Date.now())
-  return rec
-}
-export async function sendPiece(id: string, start: number, bytes: Uint8Array): Promise<TikTokDraft> {
-  const { rec, url } = load(id)
-  if (rec.status !== 'uploading' || start !== rec.received) return rec
-  const [, end] = nextPiece(rec)
-  if (start + bytes.length !== end) throw new AppError('bad_chunk', 'That piece of the file has the wrong size.')
-  const type = { '.mov': 'video/quicktime', '.webm': 'video/webm' }[path.extname(rec.fileName).toLowerCase()] ?? 'video/mp4'
-  const res = await fetch(url, { method: 'PUT', headers: { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end - 1}/${rec.size}` }, body: bytes as BodyInit, signal: AbortSignal.timeout(300_000) }).catch(() => null)
-  if (!res || res.status >= 500) throw new AppError('offline', 'The connection to TikTok dropped.', 502)
-  if (!res.ok) return save({ ...rec, status: 'failed', error: res.status === 403 || res.status === 404 ? 'TikTok closed this upload because it took more than an hour. Start it again.' : `TikTok did not accept the video (${res.status}). Start it again.` })
-  return save({ ...rec, received: end, status: end === rec.size ? 'processing' : 'uploading' })
-}
-export async function checkDraft(id: string): Promise<TikTokDraft> {
-  const { rec, publishId } = load(id)
-  if (rec.status !== 'processing') return rec
-  const s = await call<{ status: string; fail_reason?: string }>('/v2/post/publish/status/fetch/', await accessToken(), { publish_id: publishId })
-  if (s.status === 'FAILED') return save({ ...rec, status: 'failed', error: REASONS[s.fail_reason ?? ''] ?? `TikTok could not use the video (${s.fail_reason ?? 'no reason given'}).` })
-  return s.status === 'SEND_TO_USER_INBOX' || s.status === 'PUBLISH_COMPLETE' ? save({ ...rec, status: 'in_inbox' }) : rec
-}
-
-/** For Claude: only files in the videos folder. */
-export async function draftFromFolder(name: string): Promise<TikTokDraft> {
-  const file = await fileInFolder(config.uploadFolder, name)
-  const rec = await startDraft({ name, size: (await stat(file)).size })
-  void pump(rec, file)
-  return rec
-}
-async function pump(rec: TikTokDraft, file: string) {
-  const fh = await open(file)
-  try {
-    for (let misses = 0; rec.status === 'uploading';) {
-      const [from, to] = nextPiece(rec)
-      const buf = Buffer.alloc(to - from)
-      await fh.read(buf, 0, buf.length, from)
-      try { rec = await sendPiece(rec.id, from, buf); misses = 0 } catch (e) {
-        if (++misses > 5) throw e
-        await new Promise((r) => setTimeout(r, 1000 * 2 ** misses))
-      }
-    }
-  } catch (e) { save({ ...rec, status: 'failed', error: (e as Error).message }) } finally { await fh.close() }
-}
-export function wipeTikTok() { for (const t of ['sign_in', 'saved', 'drafts', 'mine', 'followers']) db.exec(`DELETE FROM ${t}`) }
+export function wipeTikTok() { for (const t of ['sign_in', 'saved', 'mine', 'followers']) db.exec(`DELETE FROM ${t}`) }

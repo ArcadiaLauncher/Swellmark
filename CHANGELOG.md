@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-25
+
+### Added
+- Post videos to TikTok from Swellmark, through a free Buffer account. Add your Buffer key in Settings.
+- Claude can post to TikTok too, after you say yes to each post.
+
+### Changed
+- YouTube videos are now posted through Buffer too. Add tags, thumbnails and the paid promotion label in YouTube Studio.
+- Swellmark no longer asks about or sends an AI label. Add it yourself on YouTube or TikTok.
+- Signing in with Google or TikTok now asks only to read your numbers.
+
+### Removed
+- Sending TikTok drafts to your phone, and the link to TikTok's own upload page.
+- Uploading straight to YouTube, and changing who can see a video from Swellmark.
+- Practice uploads with sample data. Posting is always real.
+
 ## [0.9.2] - 2026-12-25
 
 ### Fixed

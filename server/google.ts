@@ -4,8 +4,7 @@ import { AppError, config } from './config.ts'
 import { getSetting, setSetting } from './db.ts'
 
 export const SCOPES = [
-  'https://www.googleapis.com/auth/youtube.upload',
-  'https://www.googleapis.com/auth/youtube.force-ssl',
+  'https://www.googleapis.com/auth/youtube.readonly', // videos are posted through Buffer, so reading is enough
   'https://www.googleapis.com/auth/yt-analytics.readonly',
 ]
 interface Tokens { access: string; refresh: string; expires: number }

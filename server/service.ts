@@ -2,6 +2,7 @@
 import { audit, bestTime, checklist, postTotals, relatedTerms, scoreKeyword, scoreVideo, STANDOUT, tiktokAudit, words } from '../shared/metrics.ts'
 import type { Analytics, Channel, KeywordReport, ScoredVideo, Status, Video } from '../shared/types.ts'
 import { spentUsd } from './ai.ts'
+import { bufferConfigured, wipePosts } from './buffer.ts'
 import { AppError, config } from './config.ts'
 import { db, getSetting, LIMITS, pacificDay, recentPerHour, setSetting, snapshot, usedOn } from './db.ts'
 import { demoAnalytics } from './demo.ts'
@@ -23,10 +24,10 @@ export async function status(): Promise<Status> {
   return {
     demo: config.demo, scores: config.scores, youtubeKey: Boolean(config.youtubeKey), savedKeys: savedKeys(),
     google: { configured: googleConfigured(), connected: googleConnected(), channelTitle: getSetting('my_title'), project: /^(\d+)-/.exec(config.googleClientId)?.[1] ?? null },
-    tiktok: tiktokStatus(),
+    tiktok: tiktokStatus(), buffer: { configured: bufferConfigured() },
     ai: config.ai,
     claude: { connected: config.claude, model: config.claudeModel, spentUsd: spentUsd(), limitUsd: config.claudeLimitUsd },
-    quota: { search: use('search'), upload: use('upload'), general: use('general') },
+    quota: { search: use('search'), general: use('general') },
     myChannelId: myChannelId(), uploadFolder: config.uploadFolder,
     desktop: config.desktop, listening: config.listening, port: config.port, claudeCommand: config.claudeCommand,
   }
@@ -200,7 +201,7 @@ export async function aiContext(keywordText = ''): Promise<string> {
 }
 
 export const exportData = () => ({ app: 'Swellmark', version: 1, sample: config.demo, exportedAt: new Date().toISOString(), myChannel: myChannelId(), trackedChannels: trackedIds(), savedKeywords: savedKeywords(), savedTikToks: savedTikToks() })
-export function wipe() { for (const t of ['cache', 'settings', 'tracked', 'keywords', 'snapshots', 'seen_alerts', 'uploads']) db.exec(`DELETE FROM ${t}`); wipeTikTok() }
+export function wipe() { for (const t of ['cache', 'settings', 'tracked', 'keywords', 'snapshots', 'seen_alerts', 'uploads']) db.exec(`DELETE FROM ${t}`); wipeTikTok(); wipePosts() }
 
 if (config.demo && getSetting('seeded') === null) {
   for (const k of ['pantry', 'nightshift', 'lowtide']) db.prepare('INSERT OR IGNORE INTO tracked VALUES (?, ?)').run(`demo-${k}`, Date.now())

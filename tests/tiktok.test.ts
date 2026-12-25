@@ -1,14 +1,10 @@
-// TikTok sign-in, drafts and saved links, against a stand-in for TikTok.
+// TikTok sign-in, own numbers and saved links, against a stand-in for TikTok.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { truncateSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
 import { after, test } from 'node:test'
-import { nextPiece, tiktokPieces } from '../shared/metrics.ts'
 import { fake, json, temp } from './helpers.ts'
 
-const MB = 1024 * 1024
-let init: any = null, ranges: string[] = [], got = 0, lose = false, state = 'PROCESSING_UPLOAD', fail = '', limit = false, scope: string | undefined = 'user.info.basic,video.upload', noScope = false, lists = 0, followers = 1200, form = new URLSearchParams(), refreshes = 0
+let scope: string | undefined = 'user.info.basic,video.upload', noScope = false, lists = 0, followers = 1200, form = new URLSearchParams(), refreshes = 0
 const srv = await fake((req, body, res) => {
   const p = req.url!.split('?')[0]
   if (p.startsWith('/v2/oauth/') && req.headers['content-type'] !== 'application/x-www-form-urlencoded') return json(res, { error: 'invalid_request', error_description: 'The request parameters are malformed.' }) // as the real one does
@@ -27,43 +23,17 @@ const srv = await fake((req, body, res) => {
     return json(res, { data: { videos, cursor: 77, has_more: !cursor }, error: { code: 'ok' } })
   }
   if (p === '/v2/user/info/') return json(res, { data: { user: { open_id: 'o', display_name: 'Test Name', follower_count: followers, likes_count: 9000, video_count: 25 } }, error: { code: 'ok' } })
-  if (p === '/v2/post/publish/inbox/video/init/') {
-    if (limit) return json(res, { data: {}, error: { code: 'spam_risk_too_many_pending_share', message: 'x' } }, 403)
-    init = JSON.parse(body.toString()).source_info; ranges = []; got = 0
-    return json(res, { data: { publish_id: 'p1', upload_url: `${srv.base}/put` }, error: { code: 'ok' } })
-  }
-  if (p === '/put') {
-    if (lose) { lose = false; return req.socket.destroy() }
-    assert.equal(req.headers.authorization, undefined)
-    ranges.push(req.headers['content-range']!); got += body.length
-    res.writeHead(got === init.video_size ? 201 : 206); return res.end()
-  }
-  if (p === '/v2/post/publish/status/fetch/') return json(res, { data: { status: state, ...(fail ? { fail_reason: fail } : {}) }, error: { code: 'ok' } })
   if (p === '/ZShort1/') { res.writeHead(301, { Location: 'https://www.tiktok.com/@some.one/video/7106594312292453675?_r=1' }); return res.end() }
   if (p === '/ZElse99/') { res.writeHead(301, { Location: 'https://evil.example/@a/video/7106594312292453675' }); return res.end() }
   json(res, {}, 404)
 })
 after(() => srv.close())
-const folder = temp()
-Object.assign(process.env, { SWELLMARK_NO_ENV_FILE: '1', DATA_DIR: temp(), UPLOAD_FOLDER: folder, VOICE_FOLDER: temp(), YOUTUBE_API_KEY: '', TIKTOK_CLIENT_KEY: 'good-key', TIKTOK_CLIENT_SECRET: 'good-secret', TEST_TIKTOK_BASE: srv.base })
+Object.assign(process.env, { SWELLMARK_NO_ENV_FILE: '1', DATA_DIR: temp(), UPLOAD_FOLDER: temp(), VOICE_FOLDER: temp(), YOUTUBE_API_KEY: '', TIKTOK_CLIENT_KEY: 'good-key', TIKTOK_CLIENT_SECRET: 'good-secret', TEST_TIKTOK_BASE: srv.base })
 const { app } = await import('../server/app.ts')
-const tiktok = await import('../server/tiktok.ts')
 const req = (p: string, init: RequestInit = {}) => app.request(`http://localhost:4310${p}`, { ...init, headers: { host: 'localhost:4310', ...init.headers as Record<string, string> } })
 const post = (p: string, b: unknown) => req(p, { method: 'POST', body: JSON.stringify(b) })
 const get = async (p: string) => (await req(p)).json() as Promise<any>
-const until = async (id: string, done: (r: any) => boolean) => { for (let i = 0; i < 100; i++) { const r = tiktok.tiktokDrafts().find((x) => x.id === id); if (done(r)) return r!; await new Promise((ok) => setTimeout(ok, 100)) } throw new Error('too slow') }
 
-test('pieces follow TikTok’s rules at every size', () => {
-  for (const size of [1, 4 * MB, 10 * MB, 20 * MB - 1, 20 * MB, 50_000_123, 4096 * MB]) {
-    const { piece, count } = tiktokPieces(size)
-    let received = 0
-    const sent: number[] = []
-    while (received < size) { const [a, b] = nextPiece({ received, piece, count, size }); assert.equal(a, received); sent.push(b - a); received = b }
-    assert.equal(received, size); assert.equal(sent.length, count); assert.ok(count <= 1000)
-    assert.ok(sent.slice(0, -1).every((n) => n === piece)); if (count > 1) assert.ok(piece >= 5 * MB && sent.at(-1)! < 64 * MB)
-  }
-})
-test('drafts need a sign-in first', async () => { assert.equal((await post('/api/tiktok/drafts', { name: 'a.mp4', size: 5 })).status, 401) })
 test('sign-in uses a hex challenge, checks the state, and never shows tokens', async () => {
   const to = new URL((await req('/auth/tiktok')).headers.get('location')!)
   assert.equal(to.origin + to.pathname, 'https://www.tiktok.com/v2/auth/authorize/')
@@ -73,35 +43,8 @@ test('sign-in uses a hex challenge, checks the state, and never shows tokens', a
   assert.equal(form.get('code'), 'c*1')
   assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('hex'), to.searchParams.get('code_challenge'))
   const s = await get('/api/status')
-  assert.deepEqual(s.tiktok, { configured: true, connected: true, name: 'Test Name', stats: false, drafts: true })
+  assert.deepEqual(s.tiktok, { configured: true, connected: true, name: 'Test Name', stats: false })
   assert.doesNotMatch(JSON.stringify([s, await get('/api/export')]), /access-|refresh-|good-/)
-})
-test('a draft from the page goes up in pieces, then reaches the inbox', async () => {
-  const size = 25 * MB
-  let r = await (await post('/api/tiktok/drafts', { name: 'clip.mov', size })).json() as any
-  assert.deepEqual(init, { source: 'FILE_UPLOAD', video_size: size, chunk_size: 10 * MB, total_chunk_count: 2 })
-  assert.equal((await req(`/api/tiktok/drafts/${r.id}?start=0`, { method: 'PUT', body: new Uint8Array(3) })).status, 400)
-  lose = true
-  assert.equal((await req(`/api/tiktok/drafts/${r.id}?start=0`, { method: 'PUT', body: new Uint8Array(10 * MB) })).status, 502)
-  while (r.status === 'uploading') { const [a, b] = nextPiece(r); r = await (await req(`/api/tiktok/drafts/${r.id}?start=${a}`, { method: 'PUT', body: new Uint8Array(b - a) })).json() }
-  assert.deepEqual(ranges, [`bytes 0-${10 * MB - 1}/${size}`, `bytes ${10 * MB}-${size - 1}/${size}`])
-  assert.equal(r.status, 'processing')
-  assert.equal((await get(`/api/tiktok/drafts/${r.id}`)).status, 'processing')
-  state = 'SEND_TO_USER_INBOX'
-  assert.equal((await get(`/api/tiktok/drafts/${r.id}`)).status, 'in_inbox')
-  assert.ok(refreshes > 0, 'a short-lived token is refreshed')
-})
-test('Claude can send only from the videos folder, and refusals are explained', async () => {
-  const f = path.join(folder, 'a.mp4'); writeFileSync(f, ''); truncateSync(f, 21 * MB)
-  await assert.rejects(tiktok.draftFromFolder('../a.mp4'), /file name/)
-  await assert.rejects(tiktok.draftFromFolder('nope.mp4'), /no "nope/)
-  const r = await tiktok.draftFromFolder('a.mp4')
-  await until(r.id, (x) => x.status === 'processing'); assert.equal(got, 21 * MB)
-  state = 'FAILED'; fail = 'duration_check_failed'
-  assert.match((await tiktok.checkDraft(r.id)).error!, /too long or too short/)
-  limit = true
-  assert.match(await (await post('/api/tiktok/drafts', { name: 'a.mp4', size: 5 })).text(), /5 unposted drafts/)
-  assert.equal((await post('/api/tiktok/drafts', { name: 'a.avi', size: 5 })).status, 400)
 })
 test('saved links: full and short work, others are refused', async () => {
   const ok = await (await post('/api/tiktok/saved', { link: 'https://www.tiktok.com/@some.one/video/7106594312292453675?is_from=x', note: ' hook ' })).json() as any
@@ -112,21 +55,18 @@ test('saved links: full and short work, others are refused', async () => {
   await req('/api/tiktok/saved?id=7106594312292453675', { method: 'DELETE' })
   assert.equal((await get('/api/tiktok/saved')).length, 0)
 })
-const signIn = async (want = '') => {
-  const to = new URL((await req(`/auth/tiktok${want && `?for=${want}`}`)).headers.get('location')!)
+const signIn = async () => {
+  const to = new URL((await req('/auth/tiktok')).headers.get('location')!)
   assert.equal((await req(`/auth/tiktok/callback?code=c&state=${to.searchParams.get('state')}`)).headers.get('location'), '/settings?tiktok=connected')
   return to.searchParams.get('scope')
 }
-test('a sign-in for drafts only shows no numbers and says why', async () => {
+test('an old sign-in for drafts shows no numbers and says why', async () => {
   const r = await req('/api/tiktok/me')
   assert.equal(r.status, 403); assert.match(await r.text(), /user\.info\.stats and video\.list/); assert.equal(lists, 0)
 })
 test('own numbers: every page is read once, then kept for a while', async () => {
   scope = 'user.info.basic,user.info.stats,video.list'
-  assert.equal(await signIn('stats'), scope)
-  assert.equal(await signIn('drafts'), 'user.info.basic,video.upload')
-  scope = 'user.info.basic,user.info.stats,video.list,video.upload'
-  assert.equal(await signIn(), scope)
+  assert.equal(await signIn(), scope, 'never asks to upload or post')
   const [a] = await Promise.all([get('/api/tiktok/me'), get('/api/tiktok/me')])
   assert.equal(lists, 2, 'two pages, asked for once'); await get('/api/tiktok/audit'); assert.equal(lists, 2)
   assert.equal(a.followers, 1200); assert.equal(a.videos.length, 25); assert.equal(a.days.length, 1)
@@ -148,8 +88,8 @@ test('audit, best time and the coach use the same numbers', async () => {
 test('a refresh keeps what was allowed, and a new sign-in reads fresh numbers', async () => {
   scope = undefined; followers = 1300
   await get('/api/tiktok/me')
-  assert.deepEqual((({ stats, drafts }) => ({ stats, drafts }))((await get('/api/status')).tiktok), { stats: true, drafts: true })
-  scope = 'user.info.basic,user.info.stats,video.list,video.upload'
+  assert.equal((await get('/api/status')).tiktok.stats, true)
+  scope = 'user.info.basic,user.info.stats,video.list'
   await signIn(); assert.equal((await get('/api/tiktok/me')).followers, 1300)
   await signIn(); noScope = true
   assert.equal((await req('/api/tiktok/me')).status, 403)
@@ -164,5 +104,5 @@ test('disconnecting deletes the numbers', async () => {
 })
 test('deleting everything forgets TikTok too', async () => {
   await post('/api/wipe', {})
-  assert.equal((await get('/api/status')).tiktok.connected, false); assert.equal((await get('/api/tiktok/drafts')).length, 0)
+  assert.equal((await get('/api/status')).tiktok.connected, false)
 })

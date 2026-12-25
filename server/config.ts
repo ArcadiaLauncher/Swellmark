@@ -32,6 +32,7 @@ export const config = {
   anthropicKey: env('ANTHROPIC_API_KEY'),
   tiktokKey: env('TIKTOK_CLIENT_KEY'),
   tiktokSecret: env('TIKTOK_CLIENT_SECRET'),
+  bufferKey: env('BUFFER_API_KEY'),
   claude: Boolean(env('ANTHROPIC_API_KEY')) || env('CLAUDE_AUTH').toLowerCase() === 'profile',
   /** Who writes, coaches and reviews thumbnails. The setting is named after the workshop, where it began. Qwen runs on this computer and is free. */
   ai: env('WORKSHOP_AI').toLowerCase() === 'claude' ? 'claude' as const : 'qwen' as const,
@@ -51,6 +52,8 @@ export const config = {
   oauthBase: env('TEST_GOOGLE_BASE') || 'https://oauth2.googleapis.com',
   tiktokBase: env('TEST_TIKTOK_BASE') || 'https://open.tiktokapis.com',
   tiktokShortBase: env('TEST_TIKTOK_BASE'),
+  bufferBase: env('TEST_BUFFER_BASE') || 'https://api.buffer.com',
+  bufferUploadBase: env('TEST_BUFFER_BASE') || 'https://uploads.buffer.com',
   voiceboxBase: env('TEST_VOICEBOX_BASE') || 'http://127.0.0.1:17493',
   ollamaBase: env('TEST_OLLAMA_BASE') || 'http://127.0.0.1:11434',
   ollamaTest: Boolean(env('TEST_OLLAMA_BASE')),

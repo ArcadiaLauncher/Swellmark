@@ -12,7 +12,7 @@ export function PickMine({ onDone }: { onDone: () => void }) {
   const [text, setText] = useState('')
   const { status, reload } = useStatus()
   const save = useAction(async () => { await api('/api/my-channel', { json: { ref: text } }); reload(); onDone() })
-  return <Section title="Which channel is yours?"><p>Enter your @handle to use public numbers. {status.google.configured ? <a href="/auth/google">Sign in with Google</a> : <Link to="/settings">Set up Google sign-in</Link>} to add watch time, subscribers and uploads.</p>
+  return <Section title="Which channel is yours?"><p>Enter your @handle to use public numbers. {status.google.configured ? <a href="/auth/google">Sign in with Google</a> : <Link to="/settings">Set up Google sign-in</Link>} to add watch time and subscribers.</p>
     <form className="row" onSubmit={(e) => { e.preventDefault(); void save.run() }}><input aria-label="Your channel" placeholder="@yourchannel" value={text} onChange={(e) => setText(e.target.value)} /><button className="button primary" disabled={save.busy}>Use this channel</button></form>{save.error && <Problem error={save.error} />}</Section>
 }
 
@@ -34,7 +34,7 @@ function BySite({ title, children }: { title: string; children: (site: Site) => 
 function ConnectTikTok() {
   const { status: { tiktok } } = useStatus()
   return <Section title={tiktok.connected ? 'Let Swellmark see your TikTok numbers' : 'Connect your TikTok'}>
-    <p>{tiktok.connected ? 'You are signed in, but only for sending drafts. Add two permissions on the TikTok developer site, then sign in again.' : 'See your followers, your videos’ views, likes and shares, your best times to post and an audit.'} It is free, and your numbers are stored only on this computer.</p>
+    <p>{tiktok.connected ? 'You are signed in, but TikTok does not share your numbers yet. Add two permissions on the TikTok developer site, then sign in again.' : 'See your followers, your videos’ views, likes and shares, your best times to post and an audit.'} It is free, and your numbers are stored only on this computer.</p>
     <Link className="button primary" to="/settings#tiktok">{tiktok.connected ? 'Show me how' : 'Set up TikTok'}</Link></Section>
 }
 const apiBase = (site: Site) => (site === 'tiktok' ? '/api/tiktok' : '/api')

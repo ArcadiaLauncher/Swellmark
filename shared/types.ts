@@ -87,46 +87,22 @@ export interface Analytics {
   avgViewSec: number
 }
 
-export interface UploadDetails {
-  title: string
-  description: string
-  tags: string[]
-  categoryId: string
-  privacy: 'private' | 'unlisted' | 'public'
-  publishAt?: string
-  madeForKids: boolean
-  syntheticMedia: boolean
-  paidPromotion: boolean
-  notify: boolean
-}
-
-export interface UploadRecord {
-  id: string
-  fileName: string
-  size: number
-  received: number
-  status: 'uploading' | 'done' | 'failed'
-  videoId: string | null
-  error: string | null
-  details: UploadDetails
-  createdAt: string
-  demo: boolean
-}
-
 export interface Status {
   demo: boolean
   scores: boolean
   youtubeKey: boolean
   /** Which keys are filled in. Never the keys themselves. */
-  savedKeys: Record<'YOUTUBE_API_KEY' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'ANTHROPIC_API_KEY' | 'TIKTOK_CLIENT_KEY' | 'TIKTOK_CLIENT_SECRET', boolean>
+  savedKeys: Record<'YOUTUBE_API_KEY' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'ANTHROPIC_API_KEY' | 'TIKTOK_CLIENT_KEY' | 'TIKTOK_CLIENT_SECRET' | 'BUFFER_API_KEY', boolean>
   /** project is the number of the user's Google Cloud project, for links that open the right one. */
   google: { configured: boolean; connected: boolean; channelTitle: string | null; project: string | null }
-  /** stats and drafts: what the user allowed when signing in to TikTok. */
-  tiktok: { configured: boolean; connected: boolean; name: string | null; stats: boolean; drafts: boolean }
+  /** stats: whether the user's TikTok sign-in shares their numbers. */
+  tiktok: { configured: boolean; connected: boolean; name: string | null; stats: boolean }
+  /** Buffer posts to YouTube and TikTok for the user. */
+  buffer: { configured: boolean }
   /** Who writes in the workshop, answers in the coach and reviews thumbnails. */
   ai: 'qwen' | 'claude'
   claude: { connected: boolean; model: string; spentUsd: number; limitUsd: number }
-  quota: { search: Usage; upload: Usage; general: Usage }
+  quota: { search: Usage; general: Usage }
   myChannelId: string | null
   uploadFolder: string
   desktop: boolean
@@ -149,16 +125,25 @@ export interface TikTokAccount { name: string; avatar: string; followers: number
 export interface PostTotals { posts: number; views: number; likes: number; comments: number; shares: number }
 
 export interface SavedTikTok { id: string; author: string; url: string; note: string; savedAt: string }
-/** A video sent to the user's TikTok inbox. They finish and post it in the TikTok app. */
-export interface TikTokDraft {
+export type PostSite = 'youtube' | 'tiktok'
+/** An account connected in Buffer. ready is false when Buffer has lost its connection. */
+export interface PostAccount { id: string; site: PostSite; organization: string; name: string; ready: boolean }
+export interface YouTubeDetails { title: string; categoryId: string; privacy: 'private' | 'unlisted' | 'public'; madeForKids: boolean; short: boolean; notify: boolean }
+/** A video posted through Buffer. posting: Buffer is being asked, once. publishing: Buffer has it, and sends it on now or at the time in "at". */
+export interface Post {
   id: string
+  site: PostSite
   fileName: string
   size: number
   received: number
-  piece: number
-  count: number
-  status: 'uploading' | 'processing' | 'in_inbox' | 'failed'
+  /** The TikTok caption or YouTube description. */
+  text: string
+  youtube?: YouTubeDetails
+  at: string | null
+  account: { id: string; name: string }
+  status: 'uploading' | 'posting' | 'publishing' | 'posted' | 'failed'
   error: string | null
+  link: string | null
   createdAt: string
 }
 

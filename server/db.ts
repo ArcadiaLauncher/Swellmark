@@ -56,7 +56,7 @@ export function recentPerHour(id: string, views: number | null, now = Date.now()
 }
 
 // --- Daily limits -----------------------------------------------------------
-export const LIMITS = { search: 100, upload: 100, general: 10_000 }
+export const LIMITS = { search: 100, general: 10_000 }
 export type Bucket = keyof typeof LIMITS
 /** YouTube resets its limits at midnight Pacific time. */
 export const pacificDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(d)

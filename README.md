@@ -1,12 +1,12 @@
 # Swellmark
 
-A YouTube growth tool that runs on your own PC: keyword research, video scorecards, channel tracking, standouts, audits, best time to post, your own TikTok numbers, a writing workshop, a coach, voiceovers, uploads, TikTok drafts, a browser extension, and a connection to Claude.
+A YouTube growth tool that runs on your own PC: keyword research, video scorecards, channel tracking, standouts, audits, best time to post, your own TikTok numbers, a writing workshop, a coach, voiceovers, posting to YouTube and TikTok, a browser extension, and a connection to Claude.
 
 It is an original product. It is not made or endorsed by YouTube, TikTok or Voicebox.
 
 ## Install it
 
-**[Download the newest version](https://github.com/ArcadiaLauncher/Swellmark/releases/latest)**: run the `Swellmark-Setup` file, then open **Swellmark** from the Start menu or desktop. There is nothing else to start. With no keys it shows **made-up sample data**, marked with a yellow bar, and uploads are practice runs.
+**[Download the newest version](https://github.com/ArcadiaLauncher/Swellmark/releases/latest)**: run the `Swellmark-Setup` file, then open **Swellmark** from the Start menu or desktop. There is nothing else to start. With no keys it shows **made-up sample data**, marked with a yellow bar. Posting is always real, and needs a Buffer key.
 
 - Your keys, data and videos are in `C:\Users\<you>\Swellmark`. Updating or uninstalling the app leaves that folder alone.
 - It updates itself: it checks GitHub when it opens and every hour, and installs when you restart or close it.
@@ -35,7 +35,7 @@ Use the Google account that owns your channel for every step.
 2. Press the two buttons in step 2 and **Enable** each one. If Google shows **Manage**, it is already on.
 3. Press **Sign in with Google**, pick the same account as in step 1, and tick every box. If Google says "restricted to personal use only" (`client_user_mismatch`), you picked a different account.
 
-That covers public data, your statistics and uploads. Google calls this a [Personal mode](https://support.google.com/cloud/answer/15544987) app: only your account can use it, there is no app review, and the sign-in does not end after 7 days.
+That covers public data, and your statistics. Google calls this a [Personal mode](https://support.google.com/cloud/answer/15544987) app: only your account can use it, there is no app review, and the sign-in does not end after 7 days.
 
 If you already made a "Web application" client, it still works with the redirect address `http://localhost:4310/auth/callback`.
 
@@ -43,29 +43,38 @@ If you already made a "Web application" client, it still works with the redirect
 
 Only needed to look up videos and channels without signing in. Create one under **Credentials** in the same project, and restrict it to **YouTube Data API v3**.
 
-Google allows 100 searches, 100 uploads and 10,000 other units a day. Swellmark saves answers (searches for 24 hours) and shows its count in Settings.
+Google allows 100 searches and 10,000 other units a day. Swellmark saves answers (searches for 24 hours) and shows its count in Settings.
 
 ### 3. Claude
 
 There are two separate ways to use Claude.
 
-**From the Claude app or Claude Code (uses your normal Claude plan).** Claude can research keywords, audit channels and upload videos for you. See "Connect Claude" below.
+**From the Claude app or Claude Code (uses your normal Claude plan).** Claude can research keywords, audit channels and post videos for you. See "Connect Claude" below.
 
 **Inside Swellmark (paid by use).** Only needed if you choose Claude instead of Qwen for writing, coaching and thumbnail reviews. It needs a [Claude Console](https://platform.claude.com/) account, which is billed separately. In Settings press **Open Claude's key page**, create a key and copy it, or run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and set `CLAUDE_AUTH=profile` in `.env.local` (**File > Open keys file**). It uses Claude Opus 5.6 at $4 per million tokens in and $20 out, only when you press a button. It stops at the monthly limit in Settings (default $5), by Swellmark's own estimate. Set a limit in the Console too.
 
-### 4. TikTok (free, optional)
+### 4. Posting to YouTube and TikTok (free, optional)
 
-Searching TikTok, saving videos and posting on TikTok's own page need no keys. Keys let Swellmark show your own followers and video numbers in Overview, Audit, Best time and Coach, and send a video straight to your TikTok inbox, where you finish and post it in the TikTok app.
+Swellmark posts through [Buffer](https://buffer.com). Its free plan covers 3 accounts. TikTok keeps posts from small apps private, and Buffer is a service it allows.
+
+1. Make a free Buffer account and connect your YouTube channel and TikTok there.
+2. Open [Buffer's API page](https://publish.buffer.com/settings/api) and create a key. If it asks, allow reading your account, and reading and writing posts and assets.
+3. Paste the key into **Settings > Posting** and press **Save**.
+
+Videos can be up to 1 GB. YouTube posts can be scheduled. Add tags, a thumbnail and the paid promotion label in YouTube Studio, because Buffer cannot. Swellmark never adds an AI label: add it yourself when a video needs one. TikTok sounds cannot be added, so put any music in the video first.
+
+### 5. Your TikTok numbers (free, optional)
+
+Searching TikTok and saving videos need no keys. Keys from TikTok let Swellmark show your own followers and video numbers in Overview, Audit, Best time and Coach.
 
 1. On [TikTok for Developers](https://developers.tiktok.com/apps/), create an app, add a **Sandbox**, and add your own TikTok account as a target user.
 2. Add **Login Kit** for desktop with this redirect address: `http://127.0.0.1:4310/auth/tiktok/callback`
-3. For your numbers, add the scopes `user.info.stats` and `video.list`.
-4. For drafts, add the **Content Posting API** with the `video.upload` scope.
-5. Paste the client key and client secret into Settings, press **Save**, then press **Sign in with TikTok**. If you added only step 3 or only step 4, use the smaller link for that part.
+3. Add the scopes `user.info.stats` and `video.list`.
+4. Paste the client key and client secret into Settings, press **Save**, then press **Sign in with TikTok**.
 
 TikTok shares totals only: no views per day, watch time or traffic sources, and nothing about other people's accounts.
 
-TikTok does not approve apps that only post to your own account, so stay in the Sandbox. TikTok decides what a Sandbox may send.
+TikTok does not approve apps made for your own account, so stay in the Sandbox.
 
 ## Writing and coaching with Qwen
 
@@ -91,9 +100,9 @@ Install [Voicebox](https://voicebox.sh), a free app that makes speech on your ow
 
 Swellmark does not need to be open. To upload, put the video in the `videos` folder inside your Swellmark folder and ask something like: "Upload tycoon.mp4 to my channel, write the title and description with me first."
 
-- Claude can upload only from that folder (`UPLOAD_FOLDER`).
-- Its uploads always start **private**. Making one public or scheduling it is a separate step that Claude asks to run. Avoid choosing "always allow" for `set_video_visibility`.
-- Keep Claude open until the upload is finished.
+- Claude can post only from that folder (`UPLOAD_FOLDER`).
+- Its YouTube posts are **private** unless you ask for something else. TikTok posts are public right away. Avoid choosing "always allow" for `upload_video` and `post_tiktok`.
+- Keep Claude open until Buffer has the video.
 
 ## Browser extension
 
@@ -109,7 +118,7 @@ A small button appears on YouTube videos and searches. It reads only the page ad
 
 **With real data they are off until you switch them on.** [Google's rules](https://developers.google.com/youtube/terms/derived-metrics-policy) let apps calculate their own metrics only after Google approves them. To apply, use [this form](https://support.google.com/youtube/contact/yt_api_form) with "Analytics & Reporting" as the use case. After approval, switch them on in Settings. Using them without approval can cost you your API access.
 
-Without scores you still get search results, related terms, view counts, tags, checklists, tracking, trending, your private statistics, the workshop, the coach and uploads.
+Without scores you still get search results, related terms, view counts, tags, checklists, tracking, trending, your private statistics, the workshop, the coach and posting.
 
 ## What it does not do
 
@@ -117,9 +126,9 @@ Without scores you still get search results, related terms, view counts, tags, c
 |---|---|
 | Real search volume | YouTube does not publish it. Demand is an estimate from ranking videos. |
 | TikTok results inside the app | TikTok gives its search only to approved researchers, so searches open on TikTok. |
-| Posting to TikTok without the TikTok app | TikTok limits that to apps it has reviewed, and does not accept personal ones. |
+| Posting straight to TikTok, without Buffer | TikTok keeps posts from unreviewed apps private, and does not accept personal ones. |
 | Cutting clips, AI-drawn thumbnails | Each needs another paid service. |
-| Editing videos already on YouTube | Only the visibility of videos uploaded here can change. Use YouTube Studio for the rest. |
+| Editing videos already on YouTube | Use YouTube Studio, also to change who can see them. |
 | Alerts while the app is closed | It checks when you open it. |
 | Human coaching, courses, Instagram, teams | Out of scope for a one-person tool. |
 | Running on a website | It keeps your sign-in on your PC. Hosting needs accounts, a hosted database and Google's app review. |
@@ -135,10 +144,10 @@ To release: raise the version in `package.json`, `package-lock.json` and `server
 | `desktop/` | The Windows app: window, icon and build script |
 | `release/` | The built installer. Ignored by git. |
 | `shared/` | Types and every formula |
-| `server/` | Local server, YouTube, TikTok, uploads, voiceovers, Claude, and `mcp.ts` for the Claude connection |
+| `server/` | Local server, YouTube, TikTok, Buffer, voiceovers, Claude, and `mcp.ts` for the Claude connection |
 | `web/` | The app's screens |
 | `extension/` | The browser extension |
-| `tests/` | Tests, using stand-ins for Google, Claude, TikTok, Ollama and Voicebox |
+| `tests/` | Tests, using stand-ins for Google, Claude, TikTok, Buffer, Ollama and Voicebox |
 | `data/` | Data from the browser version. Ignored by git. |
 
 Credits are in [CREDITS.md](CREDITS.md). Known gaps are in [docs/known-issues.md](docs/known-issues.md).

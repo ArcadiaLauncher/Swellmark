@@ -30,7 +30,7 @@ export function Section({ title, aside, children, className = '', id }: { id?: s
 }
 export function Problem({ error, retry }: { error: ApiError; retry?: () => void }) {
   if (error.code === 'scores_off') return <ScoresOff />
-  const setup = ['claude_not_set_up', 'claude_key', 'google_not_set_up', 'not_connected', 'google_sign_in', 'bad_key', 'api_off', 'claude_limit', 'qwen_missing', 'tiktok_not_connected', 'tiktok_stats_off', 'tiktok_not_set_up', 'tiktok_sign_in'].includes(error.code)
+  const setup = ['claude_not_set_up', 'claude_key', 'google_not_set_up', 'not_connected', 'google_sign_in', 'bad_key', 'api_off', 'claude_limit', 'qwen_missing', 'tiktok_not_connected', 'tiktok_stats_off', 'tiktok_not_set_up', 'tiktok_sign_in', 'buffer_key', 'buffer_scope', 'buffer_not_set_up'].includes(error.code)
   return <div className="notice bad" role="alert"><CircleAlert aria-hidden /><div><p>{error.message}</p>{setup ? <Link className="button" to="/settings">Open Settings</Link> : retry && <button className="button" onClick={retry}>Try again</button>}</div></div>
 }
 export function ScoresOff() {

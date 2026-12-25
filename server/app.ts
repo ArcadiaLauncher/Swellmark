@@ -2,16 +2,16 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { checklist, TIKTOK_PIECE } from '../shared/metrics.ts'
+import { checklist, POST_PIECE } from '../shared/metrics.ts'
 import { coach, coachInput, critique, helper, helperInput } from './ai.ts'
+import { checkPost, listPosts, postAccounts, sendPostPiece, startPost } from './buffer.ts'
 import { AppError, config, ROOT } from './config.ts'
 import { demoAvatar, demoSource, demoThumb } from './demo.ts'
 import { disconnect, finishSignIn, signInUrl } from './google.ts'
 import { saveKeys } from './keys.ts'
 import { qwenState } from './qwen.ts'
 import * as s from './service.ts'
-import { checkDraft, disconnectTikTok, dropTikTok, finishTikTokSignIn, savedTikToks, saveTikTok, sendPiece, startDraft, tiktokDrafts, tiktokSignInUrl, tiktokWant } from './tiktok.ts'
-import { checkUpload, CHUNK, listUploads, parseDetails, sendChunk, setThumbnail, setVisibility, startUpload } from './uploads.ts'
+import { disconnectTikTok, dropTikTok, finishTikTokSignIn, savedTikToks, saveTikTok, tiktokSignInUrl } from './tiktok.ts'
 import { checkVoiceover, deleteVoiceover, getPack, readVoiceover, startVoiceover, voiceState } from './voice.ts'
 
 export const app = new Hono()
@@ -89,21 +89,15 @@ app.post('/api/ai/coach', async (c) => {
   }), 200, { 'Content-Type': 'text/plain; charset=utf-8' })
 })
 
-app.get('/api/uploads', (c) => c.json({ chunk: CHUNK, uploads: listUploads() }))
-app.post('/api/uploads', async (c) => {
-  const b = z.object({ details: z.unknown(), name: z.string().min(1), size: z.number().int().nonnegative() }).parse(await body(c))
-  return c.json(await startUpload(parseDetails(b.details), b))
-})
-app.get('/api/uploads/:id', async (c) => c.json(await checkUpload(c.req.param('id'))))
-app.put('/api/uploads/:id', async (c) => {
-  if (Number(c.req.header('content-length') ?? 0) > CHUNK) throw new AppError('bad_chunk', 'That piece of the file is too large.')
-  return c.json(await sendChunk(c.req.param('id'), Number(q(c, 'start')), new Uint8Array(await c.req.arrayBuffer())))
-})
-app.post('/api/videos/:id/thumbnail', async (c) => { await setThumbnail(c.req.param('id'), new Uint8Array(await c.req.arrayBuffer()), c.req.header('content-type') ?? ''); return c.json({ ok: true }) })
-app.post('/api/videos/:id/visibility', async (c) => {
-  const b = z.object({ privacy: z.enum(['private', 'unlisted', 'public']), publishAt: z.string().optional() }).parse(await body(c))
-  await setVisibility(c.req.param('id'), b.privacy, b.publishAt)
-  return c.json({ ok: true })
+// --- Posting to YouTube and TikTok, through Buffer ---
+const site = z.enum(['youtube', 'tiktok'])
+app.get('/api/post-accounts', async (c) => c.json(await postAccounts(site.parse(q(c, 'site')), q(c, 'fresh') === '1')))
+app.get('/api/posts', (c) => c.json(listPosts(site.parse(q(c, 'site')))))
+app.post('/api/posts', async (c) => c.json(await startPost(z.object({ site, name: z.string().min(1), size: z.number().int().nonnegative(), text: z.string().max(20_000), account: z.string().max(100).optional(), at: z.string().datetime({ offset: true }).optional(), youtube: z.unknown().optional() }).parse(await body(c)))))
+app.get('/api/posts/:id', async (c) => c.json(await checkPost(c.req.param('id'))))
+app.put('/api/posts/:id', async (c) => {
+  if (Number(c.req.header('content-length') ?? 0) > POST_PIECE) throw new AppError('bad_chunk', 'That piece of the file is too large.')
+  return c.json(await sendPostPiece(c.req.param('id'), Number(q(c, 'start')), new Uint8Array(await c.req.arrayBuffer())))
 })
 
 // --- TikTok ---
@@ -113,13 +107,6 @@ app.get('/api/tiktok/timing', async (c) => c.json(await s.tiktokTiming(q(c, 'tz'
 app.get('/api/tiktok/saved', (c) => c.json(savedTikToks()))
 app.post('/api/tiktok/saved', async (c) => { const b = z.object({ link: z.string().max(1000), note: z.string().max(500).optional() }).parse(await body(c)); return c.json(await saveTikTok(b.link, b.note)) })
 app.delete('/api/tiktok/saved', (c) => { dropTikTok(q(c, 'id')); return c.json({ ok: true }) })
-app.get('/api/tiktok/drafts', (c) => c.json(tiktokDrafts()))
-app.post('/api/tiktok/drafts', async (c) => c.json(await startDraft(z.object({ name: z.string().min(1), size: z.number().int().nonnegative() }).parse(await body(c)))))
-app.get('/api/tiktok/drafts/:id', async (c) => c.json(await checkDraft(c.req.param('id'))))
-app.put('/api/tiktok/drafts/:id', async (c) => {
-  if (Number(c.req.header('content-length') ?? 0) > 2 * TIKTOK_PIECE) throw new AppError('bad_chunk', 'That piece of the file is too large.')
-  return c.json(await sendPiece(c.req.param('id'), Number(q(c, 'start')), new Uint8Array(await c.req.arrayBuffer())))
-})
 app.post('/api/tiktok/disconnect', async (c) => { await disconnectTikTok(); return c.json({ ok: true }) })
 
 // --- Voiceovers ---
@@ -145,7 +132,7 @@ app.get('/auth/callback', async (c) => {
   } catch (e) { return c.redirect(`/settings?google_error=${encodeURIComponent(e instanceof AppError ? e.message : 'Sign-in failed.')}`) }
 })
 
-app.get('/auth/tiktok', (c) => c.redirect(tiktokSignInUrl(tiktokWant(q(c, 'for')))))
+app.get('/auth/tiktok', (c) => c.redirect(tiktokSignInUrl()))
 app.get('/auth/tiktok/callback', async (c) => {
   try {
     if (q(c, 'error')) throw new AppError('tiktok_sign_in', q(c, 'error') === 'access_denied' ? 'TikTok sign-in was cancelled.' : `TikTok refused the sign-in: ${(q(c, 'error_description') || q(c, 'error')).slice(0, 200)}`)

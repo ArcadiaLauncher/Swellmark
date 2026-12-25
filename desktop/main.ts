@@ -10,7 +10,7 @@ import { format } from 'node:util'
 import { app as server } from '../server/app.ts'
 import { config, ENV_FILE, forgetEnvFile, HOME, ROOT } from '../server/config.ts'
 import { signInUrl } from '../server/google.ts'
-import { tiktokSignInUrl, tiktokWant } from '../server/tiktok.ts'
+import { tiktokSignInUrl } from '../server/tiktok.ts'
 import { caught, startCatch, stopCatch } from './catch.ts'
 import { checkForUpdate, installAndReopen, startUpdates, update } from './update.ts'
 
@@ -102,7 +102,7 @@ function createWindow() {
   w.on('closed', () => { win = null })
   w.on('app-command', (_e, c) => { const h = w.webContents.navigationHistory; if (c === 'browser-backward') h.goBack(); if (c === 'browser-forward') h.goForward() })
   w.webContents.on('will-prevent-unload', (e) => {
-    const stop = dialog.showMessageBoxSync(w, { type: 'warning', message: 'An upload is still going.', detail: 'If you leave now it stops. You can continue it later from the Upload page.', buttons: ['Stay', 'Leave'], defaultId: 0, cancelId: 0, noLink: true })
+    const stop = dialog.showMessageBoxSync(w, { type: 'warning', message: 'An upload is still going.', detail: 'If you leave now it stops and nothing is posted.', buttons: ['Stay', 'Leave'], defaultId: 0, cancelId: 0, noLink: true })
     if (stop === 1) e.preventDefault() // lets the window close
     else restarting = false
   })
@@ -113,7 +113,7 @@ function createWindow() {
     if (!site) return
     // Google only allows signing in from a real browser, not from a window inside an app. TikTok gets the same.
     e.preventDefault()
-    try { outside(site === 'google' ? signInUrl() : tiktokSignInUrl(tiktokWant(url.searchParams.get('for')))) } catch (err) { void w.loadURL(`${APP}/settings?${site}_error=${encodeURIComponent((err as Error).message)}`) }
+    try { outside(site === 'google' ? signInUrl() : tiktokSignInUrl()) } catch (err) { void w.loadURL(`${APP}/settings?${site}_error=${encodeURIComponent((err as Error).message)}`) }
   })
   w.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' } })
   w.webContents.on('context-menu', (_e, p) => {

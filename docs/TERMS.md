@@ -1,12 +1,12 @@
 # Terms of service
 
-For Swellmark and its TikTok connection, "In This Town". Last updated: December 24, 2026.
+For Swellmark and its TikTok connection, "In This Town". Last updated: December 25, 2026.
 
 By using the app, you agree to these terms. If you do not agree, please do not use it.
 
 ## What the app does
 
-Swellmark is a free Windows app that helps you plan, make and upload videos. If you connect TikTok, it can send a video you choose to your TikTok inbox as a draft. You finish and post it yourself in TikTok.
+Swellmark is a free Windows app that helps you plan, make and post videos. If you connect TikTok, it can show your own numbers. If you add your own Buffer account, it can post a video you choose to your YouTube or TikTok when you tell it to.
 
 ## Your part
 
@@ -18,9 +18,9 @@ Swellmark is a free Windows app that helps you plan, make and upload videos. If 
 
 Your videos stay yours. We claim no rights to them.
 
-## Not connected to TikTok or YouTube
+## Not connected to TikTok, YouTube or Buffer
 
-Swellmark is independent. It is not made or endorsed by TikTok, YouTube or Google. Those services can change or stop features the app relies on.
+Swellmark is independent. It is not made or endorsed by TikTok, YouTube, Google or Buffer. Those services can change or stop features the app relies on.
 
 ## No warranty
 
