@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-24
+
+### Fixed
+- Updates failed to install while Claude was connected to Swellmark. The installer now closes that connection first. Restart Claude afterwards to connect again.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added
