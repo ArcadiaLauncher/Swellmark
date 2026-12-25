@@ -84,11 +84,10 @@ async function oauth(where: 'token' | 'revoke', body: Record<string, string>): P
     .catch(() => { throw new AppError('offline', 'Could not reach TikTok. Check your internet connection and try again.', 502) })
   return await res.json().catch(() => ({})) as TokenReply
 }
-/** Asks TikTok for an app-only token. TikTok gives those only to research apps, so any other refusal than `invalid_client` still means the key and secret are right. */
+/** Asks TikTok for an app-only token. TikTok gives those only to some apps and refuses the rest in several ways, so only `invalid_client` proves the key or secret is wrong. Anything else is saved, and signing in is the real test. */
 export async function checkTikTokClient(key: string, secret: string) {
   const r = await oauth('token', { client_key: key, client_secret: secret, grant_type: 'client_credentials' })
   if (r.error === 'invalid_client') throw new AppError('key_refused', 'TikTok does not accept that client key and secret together. On the TikTok developer site, switch the app to Sandbox, then copy both again from there. The Sandbox has its own key and secret.')
-  if (!r.access_token && r.error !== 'unauthorized_client' && r.error !== 'unsupported_grant_type') throw new AppError('tiktok', 'TikTok could not check the key just now, so it was not saved. Try again in a minute.', 502)
 }
 async function tokenCall(body: Record<string, string>, before: Tokens | null): Promise<Tokens> {
   const r = await oauth('token', { client_key: config.tiktokKey, client_secret: config.tiktokSecret, ...body })

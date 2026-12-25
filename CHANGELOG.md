@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-25
+
+### Fixed
+- TikTok keys that TikTok would not test were not saved. Now only a key TikTok calls wrong is refused, and signing in is the real test.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added
