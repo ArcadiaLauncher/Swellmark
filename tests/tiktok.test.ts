@@ -11,6 +11,7 @@ const MB = 1024 * 1024
 let init: any = null, ranges: string[] = [], got = 0, lose = false, state = 'PROCESSING_UPLOAD', fail = '', limit = false, scope: string | undefined = 'user.info.basic,video.upload', noScope = false, lists = 0, followers = 1200, form = new URLSearchParams(), refreshes = 0
 const srv = await fake((req, body, res) => {
   const p = req.url!.split('?')[0]
+  if (p.startsWith('/v2/oauth/') && req.headers['content-type'] !== 'application/x-www-form-urlencoded') return json(res, { error: 'invalid_request', error_description: 'The request parameters are malformed.' }) // as the real one does
   if (p === '/v2/oauth/token/') {
     form = new URLSearchParams(body.toString())
     if (form.get('client_secret') !== 'good-secret' || form.get('refresh_token') === 'used') return json(res, { error: 'invalid_client', error_description: 'no' }, 400)

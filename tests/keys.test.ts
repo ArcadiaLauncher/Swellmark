@@ -8,6 +8,7 @@ import { fake, json, temp } from './helpers.ts'
 const srv = await fake((req, body, res) => {
   if (req.url!.startsWith('/youtube')) return req.headers['x-goog-api-key'] === 'good-youtube-key' ? json(res, { items: [] }) : json(res, { error: { details: [{ reason: 'API_KEY_INVALID' }] } }, 400)
   if (req.url === '/token') return json(res, { error: body.toString().includes('good-secret') ? 'invalid_grant' : 'invalid_client' }, 400)
+  if (req.url === '/v2/oauth/token/' && req.headers['content-type'] !== 'application/x-www-form-urlencoded') return json(res, { error: 'invalid_request' })
   if (req.url === '/v2/oauth/token/') return body.toString().includes('good-tiktok') ? json(res, { access_token: 'x' }) : body.toString().includes('login-only') ? json(res, { error: 'unauthorized_client' }) : body.toString().includes('odd-answer') ? json(res, { error: 'invalid_request' }) : body.toString().includes('no-answer') ? json(res, {}, 500) : json(res, { error: 'invalid_client' })
   if (req.url!.startsWith('/v1/models')) return req.headers.authorization === 'Bearer good-claude-key' ? json(res, { data: [], has_more: false }) : json(res, { type: 'error', error: { type: 'authentication_error', message: 'no' } }, 401)
   json(res, {}, 404)

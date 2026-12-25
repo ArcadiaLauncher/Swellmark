@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-25
+
+### Fixed
+- Signing in with TikTok failed with "The request parameters are malformed". TikTok did not accept how Swellmark labelled the request.
+
 ## [0.9.1] - 2026-12-25
 
 ### Fixed

@@ -80,7 +80,8 @@ export function tiktokSignInUrl(want: TikTokWant = 'all') {
 
 type TokenReply = { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; error?: string; error_description?: string }
 async function oauth(where: 'token' | 'revoke', body: Record<string, string>): Promise<TokenReply> {
-  const res = await fetch(`${config.tiktokBase}/v2/oauth/${where}/`, { method: 'POST', body: new URLSearchParams(body), signal: AbortSignal.timeout(20_000) })
+  // The type is set by hand: fetch would add ";charset=UTF-8", and TikTok then calls every request malformed.
+  const res = await fetch(`${config.tiktokBase}/v2/oauth/${where}/`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body), signal: AbortSignal.timeout(20_000) })
     .catch(() => { throw new AppError('offline', 'Could not reach TikTok. Check your internet connection and try again.', 502) })
   return await res.json().catch(() => ({})) as TokenReply
 }
@@ -138,7 +139,7 @@ const REASONS: Record<string, string> = {
   auth_removed: 'Swellmark’s access was removed in TikTok. Connect again in Settings.',
 }
 async function call<T>(where: string, token: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${config.tiktokBase}${where}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json; charset=UTF-8' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000) })
+  const res = await fetch(`${config.tiktokBase}${where}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': where.startsWith('/v2/post/') ? 'application/json; charset=UTF-8' : 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000) })
     .catch(() => { throw new AppError('offline', 'Could not reach TikTok. Check your internet connection and try again.', 502) })
   const r = await res.json().catch(() => null) as { data?: T; error?: { code?: string; message?: string } } | null
   const code = r?.error?.code ?? (res.ok ? 'ok' : String(res.status))
