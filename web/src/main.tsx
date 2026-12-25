@@ -28,7 +28,7 @@ function NavLinks({ path, onGo }: { path: string; onGo?: () => void }) {
     <div className="nav-group last"><Link to="/settings" onClick={onGo} aria-current={path === '/settings' ? 'page' : undefined}><Cog aria-hidden />Settings</Link><Link to="/about" onClick={onGo} aria-current={path === '/about' ? 'page' : undefined}><Compass aria-hidden />About</Link></div></>
 }
 
-/** One box for everything: a video link opens its scorecard, a channel opens its page, words become a keyword search. */
+/** One box for everything: a YouTube link opens its scorecard, a TikTok link is ready to save, a channel opens its page, words become a keyword search. */
 function Finder() {
   const [text, setText] = useState('')
   const box = useRef<HTMLInputElement>(null)
@@ -37,7 +37,8 @@ function Finder() {
     e.preventDefault()
     const t = text.trim()
     if (!t) return
-    if (/(youtube\.com\/(watch|shorts|live|embed)|youtu\.be\/)/i.test(t)) go(`/video/${encodeURIComponent(t)}`)
+    if (/^(https?:\/\/)?([\w-]+\.)?tiktok\.com\//i.test(t)) go(`/tiktok?link=${encodeURIComponent(t)}`)
+    else if (/(youtube\.com\/(watch|shorts|live|embed)|youtu\.be\/)/i.test(t)) go(`/video/${encodeURIComponent(t)}`)
     else if (/^@\S+$|youtube\.com\/(@|channel\/)|^UC[\w-]{22}$/i.test(t)) go(`/channel/${encodeURIComponent(t)}`)
     else go(`/keywords?q=${encodeURIComponent(t)}`)
     setText('')
@@ -91,11 +92,11 @@ function App() {
     <div className="body">
       <div className="top"><span className="top-logo">{logo}</span><Finder /></div>
       {status?.desktop && <UpdateBar />}
-      {status?.demo && <p className="sample-bar"><b>Sample data.</b> These channels, videos and numbers are made up. <Link to="/settings">Connect YouTube</Link></p>}
+      {status?.demo && <p className="sample-bar"><b>Sample data.</b> These {status.tiktok.stats && 'YouTube '}channels, videos and numbers are made up. <Link to="/settings">Connect YouTube</Link></p>}
       <main id="main" tabIndex={-1}>
         {error ? <Problem error={error} retry={reload} /> : status ? <StatusContext value={{ status, reload }}><Guard at={url.href}>{view}</Guard></StatusContext> : <Loading />}
       </main>
-      <footer>{status && !status.demo && 'Video and channel data from YouTube. '}Swellmark is independent and not made or endorsed by YouTube or TikTok. <Link to="/about">About and privacy</Link></footer>
+      <footer>{status && !status.demo && 'Video and channel data from YouTube. '}{status?.tiktok.stats && 'Your TikTok numbers from TikTok. '}Swellmark is independent and not made or endorsed by YouTube or TikTok. <Link to="/about">About and privacy</Link></footer>
     </div>
     <nav className="tabbar" aria-label="Quick">{TABS.map(([to, label, Icon]) => <Link key={to} to={to} aria-current={url.pathname === to ? 'page' : undefined}><Icon aria-hidden />{label}</Link>)}<button onClick={() => sheet.current?.showModal()}><Menu aria-hidden />More</button></nav>
     <dialog ref={sheet} className="sheet" aria-label="All pages" onClick={(e) => { if (e.target === e.currentTarget) sheet.current?.close() }}><div><button className="icon" aria-label="Close" onClick={() => sheet.current?.close()}><X aria-hidden /></button><NavLinks path={url.pathname} onGo={() => sheet.current?.close()} /></div></dialog>

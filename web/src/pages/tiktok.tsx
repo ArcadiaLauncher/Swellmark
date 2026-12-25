@@ -4,21 +4,21 @@ import { nextPiece } from '../../../shared/metrics.ts'
 import type { SavedTikTok, TikTokDraft } from '../../../shared/types.ts'
 import { planVideo, splitTags, useDraft } from '../draft.ts'
 import { AiNote } from '../ai.tsx'
-import { ago, api, ApiError, bytes, useAction, useApi } from '../lib.ts'
+import { ago, api, ApiError, bytes, tiktokSearch, useAction, useApi, useUrl } from '../lib.ts'
 import { Copy, Empty, FileDrop, Link, Loading, Page, Problem, Section, useStatus } from '../ui.tsx'
 import { Confirm } from './upload.tsx'
-
-const search = (q: string) => `https://www.tiktok.com/search/video?${new URLSearchParams({ q })}`
 
 export function TikTokFind() {
   const words = useApi<string[]>('/api/keywords')
   const saved = useApi<SavedTikTok[]>('/api/tiktok/saved')
   const [q, setQ] = useState('')
-  const [link, setLink] = useState('')
+  const pasted = useUrl().searchParams.get('link') ?? ''
+  const [link, setLink] = useState(pasted)
+  useEffect(() => { if (pasted) setLink(pasted) }, [pasted])
   const [note, setNote] = useState('')
   const add = useAction(async () => { await api('/api/tiktok/saved', { json: { link, note } }); setLink(''); setNote(''); saved.reload() })
   const drop = useAction(async (id: string) => { await api(`/api/tiktok/saved?id=${id}`, { method: 'DELETE' }); saved.reload() })
-  const go = (e: FormEvent) => { e.preventDefault(); if (q.trim()) window.open(search(q.trim()), '_blank', 'noreferrer') }
+  const go = (e: FormEvent) => { e.preventDefault(); if (q.trim()) window.open(tiktokSearch(q.trim()), '_blank', 'noreferrer') }
   return <Page title="TikTok" lead="Search on TikTok, then keep the videos worth studying here." actions={<Link className="button" to="/tiktok/post">Post a video</Link>}>
     <div className="split wide-left">
       <Section title="Saved videos">
@@ -31,7 +31,7 @@ export function TikTokFind() {
         <Section title="Search TikTok">
           <form className="row" onSubmit={go}><input aria-label="Search TikTok" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} placeholder="roblox tycoon" enterKeyHint="search" /><button className="button primary" disabled={!q.trim()}>Search</button></form>
           <p className="meta">Results open on TikTok in your browser. TikTok does not let apps like this one search its videos.</p>
-          {words.data && words.data.length > 0 && <><h3>Your saved keywords</h3><div className="chips">{words.data.slice(0, 12).map((w) => <a key={w} href={search(w)} target="_blank" rel="noreferrer">{w}</a>)}</div></>}
+          {words.data && words.data.length > 0 && <><h3>Your saved keywords</h3><div className="chips">{words.data.slice(0, 12).map((w) => <a key={w} href={tiktokSearch(w)} target="_blank" rel="noreferrer">{w}</a>)}</div></>}
         </Section>
         <Section title="Save a video"><form className="form" onSubmit={(e) => { e.preventDefault(); void add.run() }}>
           <label>TikTok link<input value={link} maxLength={1000} required onChange={(e) => setLink(e.target.value)} placeholder="https://www.tiktok.com/@name/video/..." /></label>
@@ -95,7 +95,7 @@ export function TikTokPost() {
       <div>
         <Section title="Post on TikTok’s page"><p>Copy the caption, then choose your video there. You can post publicly or schedule it.</p><a className="button primary" href="https://www.tiktok.com/tiktokstudio/upload" target="_blank" rel="noreferrer">Open TikTok upload <ArrowUpRight aria-hidden /></a></Section>
         <Section title="Send to your phone as a draft">
-          {!tiktok.connected ? <><p>Swellmark can send the video to your TikTok inbox. You finish and post it in the TikTok app. This needs a free TikTok developer app.</p><Link className="button" to="/settings#tiktok">Set up TikTok</Link></> : <div className="form">
+          {!tiktok.drafts ? <><p>Swellmark can send the video to your TikTok inbox. You finish and post it in the TikTok app. This needs a free TikTok developer app.</p><Link className="button" to="/settings#tiktok">Set up TikTok</Link></> : <div className="form">
             {live && <><p role="status"><b>{live.status === 'in_inbox' ? 'It is in your TikTok inbox. Open the TikTok app, tap the message, paste the caption and post.' : live.status === 'processing' ? 'Sent. TikTok is checking it.' : `Sending ${live.fileName}`}</b></p>
               {uploading && <div className="progress" role="progressbar" aria-label="Upload progress" aria-valuenow={Math.round((live.received / live.size) * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${(live.received / live.size) * 100}%` }} /></div>}</>}
             {!send.busy && <><FileDrop label="Choose your video" accept="video/mp4,video/quicktime,video/webm,.mov" file={file} onFile={(f) => { setFile(f); setLive(null) }} />

@@ -168,6 +168,8 @@ fieldset > label { margin-top: 10px }
 .multiple.low { color: var(--muted) }
 .hero-thumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; display: block }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 14px }
+.stats.five { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)) }
+.bare { list-style: none; padding: 0 }
 .stats dt { color: var(--muted); font-size: .875rem }
 .stats dd { font-size: 1.35rem; font-weight: 700; line-height: 1.25 }
 .stats.small dd { font-size: 1.1rem }
@@ -278,6 +280,8 @@ fieldset > label { margin-top: 10px }
 
 /* Overview */
 .hero { --panel: #0c3a42; --soft: #124a54; --ink: #fff; --muted: #b5d0d0; --line: #2a5c65; --above: #ff7d52; --below: #45b8d0; --brand: #9bdcd9; --on-brand: #0a2429; --brand-soft: #1b545e; background: linear-gradient(170deg, #0f4a55, #0a3038); color: var(--ink); border-radius: 16px; padding: 24px 26px 18px; margin-bottom: 16px }
+.hero-head > img[hidden], .thumb img[hidden] { display: none }
+.site-switch { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px }
 .hero-head { display: flex; align-items: center; gap: 18px; flex-wrap: wrap }
 .hero-head > img { width: 64px; height: 64px; border-radius: 50%; border: 3px solid var(--line) }
 .hero-head > div:nth-child(2) { flex: 1 1 260px; min-width: 0 }

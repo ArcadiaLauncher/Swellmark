@@ -38,7 +38,7 @@ test('Claude can use the tools over the real connection', async () => {
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ['--import', 'tsx', 'server/mcp.ts'], env: { ...process.env as Record<string, string>, ...env, DATA_DIR: temp() } }))
   after(() => client.close())
   const { tools } = await client.listTools()
-  assert.equal(tools.length, 22)
+  assert.equal(tools.length, 25)
   assert.ok(tools.filter((t) => !t.annotations?.readOnlyHint).map((t) => t.name).sort().join() === 'make_voiceover,save_tiktok,send_tiktok_draft,set_video_visibility,track_channel,upload_video,voiceover_status')
   for (const [name, args] of [['swellmark_status', {}], ['research_keyword', { keyword: 'obby' }], ['my_channel', {}], ['audit_channel', {}], ['best_time_to_post', {}], ['find_standouts', {}], ['list_tracked_channels', {}], ['trending_videos', { topic: 'obby' }], ['list_upload_files', {}], ['upload_status', {}]] as const) {
     const r = await client.callTool({ name, arguments: args }) as any

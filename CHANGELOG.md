@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
+### Added
+- TikTok in Overview, Audit and Best time: switch between YouTube and TikTok at the top of each page. It shows your followers, your public videos with views, likes, comments and shares, what beat your usual, and what to do next.
+- The coach knows your TikToks and can suggest the next one.
+- Claude tools `my_tiktok`, `audit_tiktok` and `best_time_to_post_tiktok`.
+- Keywords can be searched on TikTok in one press, and a TikTok link pasted in the search box is ready to save.
+
+### Changed
+- To see your TikTok numbers, add the scopes `user.info.stats` and `video.list` on the TikTok developer site and sign in again in Settings. Drafts keep working without this.
+- The privacy policy covers your TikTok numbers.
+
 ## [0.8.1] - 2026-12-24
 
 ### Fixed

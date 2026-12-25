@@ -1,6 +1,6 @@
 // Swellmark's own formulas. Pure functions, so every number on screen can be tested and explained.
 import type {
-  Audit, BestTime, Channel, Checklist, CheckItem, Finding, KeywordScores, RelatedTerm, TimeSlot, Video, VideoScores,
+  Audit, BestTime, Channel, Checklist, CheckItem, Finding, KeywordScores, PostTotals, RelatedTerm, TikTokVideo, TimeSlot, Video, VideoScores,
 } from './types.ts'
 
 const HOUR = 3_600_000
@@ -226,16 +226,29 @@ export const freshCount = (videos: Video[], now = Date.now()) => videos.slice(0,
 // --- Channel audit --------------------------------------------------------
 
 /** What to call a check that did not pass, so a to-do reads like something to do. */
-const TO_DO: Record<string, string> = { cadence: 'Post more often', rhythm: 'Even out the gaps between uploads', hits: 'Make a breakout video', trend: 'Win back falling views', titles: 'Shorten long titles', descriptions: 'Write fuller descriptions', tags: 'Fill in tags', captions: 'Upload captions', about: 'Write a channel description' }
-export function audit(channel: Channel, uploads: Video[], now = Date.now()): Audit {
-  const vids = [...uploads].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 50)
+const TO_DO: Record<string, string> = { cadence: 'Post more often', rhythm: 'Even out the gaps between uploads', hits: 'Make a breakout video', trend: 'Win back falling views', titles: 'Shorten long titles', descriptions: 'Write fuller descriptions', tags: 'Fill in tags', captions: 'Upload captions', about: 'Write a channel description', captions_text: 'Write fuller captions', hashtags: 'Add a few hashtags' }
+type Add = (id: string, title: string, ok: boolean, evidence: string, next: string, weight: number) => void
+interface PaceRules { perMonth: number; pace: string; noHits: string; trend: string }
+const YOUTUBE_PACE: PaceRules = { perMonth: 4, pace: 'Aim for one a week. A pace you can hold for three months beats a burst.', noHits: 'Look at Standouts from channels your size and try one of their formats.', trend: 'Compare the titles and thumbnails of the two groups and note what changed.' }
+const TIKTOK_PACE: PaceRules = { perMonth: 8, pace: 'Aim for two a week. A pace you can hold for three months beats a burst.', noHits: 'Search your topic on TikTok, save the videos that did well, and try one of their formats.', trend: 'Compare the first seconds and captions of the two groups and note what changed.' }
+
+const newestFirst = (uploads: Video[]) => [...uploads].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 50)
+/** Collects checks. A check that failed is renamed to say what to do. */
+function findings() {
   const f: Finding[] = []
-  const add = (id: string, title: string, ok: boolean, evidence: string, next: string, weight: number) => f.push({ id, title: ok ? title : TO_DO[id] ?? title, ok, evidence, next, weight })
-  if (vids.length < 5) return { score: 0, findings: [], sample: vids.length }
+  const add: Add = (id, title, ok, evidence, next, weight) => f.push({ id, title: ok ? title : TO_DO[id] ?? title, ok, evidence, next, weight })
+  const result = (sample: number): Audit => {
+    const total = f.reduce((n, x) => n + x.weight, 0)
+    return { score: Math.round((f.reduce((n, x) => n + (x.ok ? x.weight : 0), 0) / total) * 100), findings: f.sort((a, b) => Number(a.ok) - Number(b.ok) || b.weight - a.weight), sample }
+  }
+  return { add, result }
+}
+/** The checks YouTube and TikTok share: pace, rhythm, breakouts and trend. */
+function paceChecks(vids: Video[], now: number, rules: PaceRules, add: Add) {
 
   const last30 = vids.filter((v) => now - Date.parse(v.publishedAt) < 30 * DAY).length
-  add('cadence', 'Posting often enough', last30 >= 4, `${last30} upload${last30 === 1 ? '' : 's'} in the last 30 days`,
-    'Aim for one a week. A pace you can hold for three months beats a burst.', 15)
+  add('cadence', 'Posting often enough', last30 >= rules.perMonth, `${last30} upload${last30 === 1 ? '' : 's'} in the last 30 days`,
+    rules.pace, 15)
 
   const gaps = vids.slice(0, 13).slice(1).map((v, i) => (Date.parse(vids[i].publishedAt) - Date.parse(v.publishedAt)) / DAY)
   const mid = median(gaps)!
@@ -246,7 +259,7 @@ export function audit(channel: Channel, uploads: Video[], now = Date.now()): Aud
   const scored = vids.map((v) => ({ v, m: scoreVideo(v, vids, now).multiple })).filter((x): x is { v: Video; m: number } => x.m !== null && now - Date.parse(x.v.publishedAt) >= 3 * DAY)
   const hits = scored.filter((x) => x.m >= STANDOUT).sort((a, b) => b.m - a.m)
   add('hits', 'Videos that break out', scored.length > 0 && hits.length / scored.length >= 0.08, hits.length ? `${hits.length} of ${scored.length} reached ${STANDOUT}x your usual. Best: "${hits[0].v.title}" at ${hits[0].m.toFixed(1)}x` : `None of ${scored.length} reached ${STANDOUT}x your usual`,
-    hits.length ? 'Make a follow-up to your best one: same promise, new angle.' : 'Look at Standouts from channels your size and try one of their formats.', 20)
+    hits.length ? 'Make a follow-up to your best one: same promise, new angle.' : rules.noHits, 20)
 
   const half = Math.min(10, Math.floor(vids.length / 2))
   const settled = vids.filter((v) => v.views !== null && now - Date.parse(v.publishedAt) >= 3 * DAY)
@@ -254,10 +267,17 @@ export function audit(channel: Channel, uploads: Video[], now = Date.now()): Aud
   const before = median(settled.slice(half, half * 2).map((v) => v.views!)) ?? 0
   const change = before ? (recent / before - 1) * 100 : 0
   add('trend', 'Views are holding up', change >= -10, `Last ${half} uploads are ${Math.abs(change).toFixed(0)}% ${change >= 0 ? 'above' : 'below'} the ${half} before`,
-    'Compare the titles and thumbnails of the two groups and note what changed.', 20)
+    rules.trend, 20)
+}
+const shareOf = (vids: Video[], test: (v: Video) => boolean) => vids.filter(test).length / vids.length
+const wholePct = (n: number) => `${Math.round(n * 100)}%`
 
-  const share = (test: (v: Video) => boolean) => vids.filter(test).length / vids.length
-  const pct = (n: number) => `${Math.round(n * 100)}%`
+export function audit(channel: Channel, uploads: Video[], now = Date.now()): Audit {
+  const vids = newestFirst(uploads)
+  if (vids.length < 5) return { score: 0, findings: [], sample: vids.length }
+  const { add, result } = findings()
+  paceChecks(vids, now, YOUTUBE_PACE, add)
+  const share = (test: (v: Video) => boolean) => shareOf(vids, test), pct = wholePct
   const titles = share((v) => [...v.title].length <= 70)
   add('titles', 'Titles fit on a phone', titles >= 0.8, `${pct(titles)} are 70 characters or shorter`, 'Shorten the long ones, starting with your most viewed.', 10)
   const descs = share((v) => v.description.trim().length >= 200)
@@ -267,13 +287,32 @@ export function audit(channel: Channel, uploads: Video[], now = Date.now()): Aud
   const caps = share((v) => v.captions)
   add('captions', 'Captions uploaded', caps >= 0.5, `${pct(caps)} have uploaded captions`, 'Correct the automatic captions on your most viewed videos first.', 5)
   add('about', 'Channel description', channel.description.trim().length >= 100, `${channel.description.trim().length} characters`, 'Say who the channel is for and what they get, in two sentences.', 5)
+  return result(vids.length)
+}
 
-  const total = f.reduce((n, x) => n + x.weight, 0)
-  return {
-    score: Math.round((f.reduce((n, x) => n + (x.ok ? x.weight : 0), 0) / total) * 100),
-    findings: f.sort((a, b) => Number(a.ok) - Number(b.ok) || b.weight - a.weight),
-    sample: vids.length,
+// --- Own TikToks ---
+/** TikTok hands apps at most this many characters of a caption, so hashtags at the end of a longer one cannot be seen. */
+export const TIKTOK_CAPTION_SEEN = 150
+export const hashtagsIn = (s: string) => (s.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.slice(1))
+export function tiktokAudit(videos: Video[], now = Date.now()): Audit {
+  const vids = newestFirst(videos)
+  if (vids.length < 5) return { score: 0, findings: [], sample: vids.length }
+  const { add, result } = findings()
+  paceChecks(vids, now, TIKTOK_PACE, add)
+  const said = shareOf(vids, (v) => v.description.replace(/#[\p{L}\p{N}_]+/gu, '').trim().length >= 20)
+  add('captions_text', 'Captions say something', said >= 0.7, `${wholePct(said)} have 20 characters or more besides hashtags`, 'Say what happens or ask a question. The words also help TikTok search find the video.', 10)
+  const whole = vids.filter((v) => [...v.description].length < TIKTOK_CAPTION_SEEN)
+  if (whole.length >= 5) {
+    const tagged = shareOf(whole, (v) => hashtagsIn(v.description).length > 0)
+    add('hashtags', 'Hashtags are filled in', tagged >= 0.7, `${wholePct(tagged)} of ${whole.length} captions have at least one`, 'Add 3 to 5 that name the topic, not general ones.', 5)
   }
+  return result(vids.length)
+}
+/** Adds up the posts from the last days. These are the posts' views so far, not the views received in those days. */
+export function postTotals(videos: TikTokVideo[], days = 28, now = Date.now()): PostTotals {
+  const vs = videos.filter((v) => now - Date.parse(v.publishedAt) < days * DAY)
+  const sum = (k: 'views' | 'likes' | 'comments' | 'shares') => vs.reduce((n, v) => n + (v[k] ?? 0), 0)
+  return { posts: vs.length, views: sum('views'), likes: sum('likes'), comments: sum('comments'), shares: sum('shares') }
 }
 
 // --- TikTok and voiceovers ---

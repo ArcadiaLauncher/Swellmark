@@ -1,5 +1,5 @@
 // What the app can do. The web app, the extension and Claude all call these same functions.
-import { audit, bestTime, checklist, relatedTerms, scoreKeyword, scoreVideo, STANDOUT, words } from '../shared/metrics.ts'
+import { audit, bestTime, checklist, postTotals, relatedTerms, scoreKeyword, scoreVideo, STANDOUT, tiktokAudit, words } from '../shared/metrics.ts'
 import type { Analytics, Channel, KeywordReport, ScoredVideo, Status, Video } from '../shared/types.ts'
 import { spentUsd } from './ai.ts'
 import { AppError, config } from './config.ts'
@@ -8,7 +8,7 @@ import { demoAnalytics } from './demo.ts'
 import { googleConfigured, googleConnected } from './google.ts'
 import { savedKeys } from './keys.ts'
 import { source } from './source.ts'
-import { savedTikToks, tiktokStatus, wipeTikTok } from './tiktok.ts'
+import { myTikTok, savedTikToks, tiktokStatus, wipeTikTok } from './tiktok.ts'
 import { liveAnalytics, signedInChannel } from './youtube.ts'
 
 const DAY = 86_400_000
@@ -148,11 +148,26 @@ export async function auditOf(id = mine()) {
   const { channel, uploads } = await channelReport(id)
   return { channel, audit: audit(channel, uploads) }
 }
+const checkZone = (timeZone: string) => { try { new Intl.DateTimeFormat('en', { timeZone }) } catch { throw new AppError('bad_zone', 'Unknown time zone.') } }
 export async function timing(timeZone: string, id = mine()) {
   needScores()
-  try { new Intl.DateTimeFormat('en', { timeZone }) } catch { throw new AppError('bad_zone', 'Unknown time zone.') }
+  checkZone(timeZone)
   const { channel, uploads } = await channelReport(id)
   return { channel, timing: bestTime(uploads, timeZone) }
+}
+
+// --- My TikTok ---
+export async function tiktokDashboard() { const account = await myTikTok(); return { ...account, last28: postTotals(account.videos) } }
+export async function tiktokAuditOf() {
+  needScores()
+  const t = await myTikTok()
+  return { channel: { title: t.name }, audit: tiktokAudit(t.videos) }
+}
+export async function tiktokTiming(timeZone: string) {
+  needScores()
+  checkZone(timeZone)
+  const t = await myTikTok()
+  return { channel: { title: t.name }, timing: bestTime(t.videos, timeZone) }
 }
 
 /** A short text summary for Claude: your channel, what beat normal, and the channels you track. */
@@ -164,6 +179,13 @@ export async function aiContext(keywordText = ''): Promise<string> {
     const { channel, uploads } = await channelReport(id)
     out.push({ my_channel: { title: channel.title, about: channel.description.slice(0, 400), subscribers: channel.subs, recent: uploads.slice(0, 15).map(line) } })
     if (config.scores) out.push({ audit: audit(channel, uploads).findings.map((f) => ({ check: f.title, ok: f.ok, evidence: f.evidence })) })
+  }
+  // The coach still works when TikTok cannot be reached.
+  const t = tiktokStatus().stats ? await myTikTok().catch(() => null) : null
+  if (t) {
+    if (config.demo) out.push({ note: 'my_tiktok is real. Everything about YouTube here is made-up sample data.' })
+    out.push({ my_tiktok: { name: t.name, followers: t.followers, recent: t.videos.slice(0, 15).map((v) => ({ caption: v.title, published: v.publishedAt.slice(0, 10), views: v.views, likes: v.likes, shares: v.shares, ...(v.scores?.multiple ? { multiple: Number(v.scores.multiple.toFixed(1)) } : {}) })) } })
+    if (config.scores) out.push({ tiktok_audit: tiktokAudit(t.videos).findings.map((f) => ({ check: f.title, ok: f.ok, evidence: f.evidence })) })
   }
   const others = trackedIds().filter((x) => x !== id)
   if (others.length) {

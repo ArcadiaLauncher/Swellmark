@@ -71,4 +71,8 @@ export const clock = (s: number) => { const p = (x: number) => String(x).padStar
 export const bytes = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`)
 export const videoPath = (id: string) => `/video/${encodeURIComponent(id)}`
 export const channelPath = (id: string) => `/channel/${encodeURIComponent(id)}`
+/** TikTok gives apps no search, so results open on TikTok itself. */
+export const tiktokSearch = (q: string) => `https://www.tiktok.com/search/video?${new URLSearchParams({ q })}`
+/** TikToks open on TikTok, since Swellmark has a scorecard page only for YouTube videos. */
+export const outsideUrl = (v: object) => ('url' in v && typeof v.url === 'string' ? v.url : null)
 export const isSample = (id: string) => id.startsWith('demo-')

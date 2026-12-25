@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { BestTime, ScoredVideo } from '../../shared/types.ts'
-import { ago, full, go, n, times, videoPath } from './lib.ts'
+import { ago, full, go, n, outsideUrl, times, videoPath } from './lib.ts'
 
 /**
  * The mark: a line at the channel's usual views, with each upload rising above it or falling short of it.
@@ -19,7 +19,7 @@ export function MarkChart({ videos, compact = false }: { videos: ScoredVideo[]; 
       {list.map((v) => {
         const m = v.scores!.multiple!
         const h = Math.max(1.5, (Math.abs(Math.max(-down, Math.log2(m))) / (up + down)) * 100)
-        return <button key={v.id} className={`${m >= 1 ? 'above' : 'below'} ${on === v.id ? 'on' : ''}`} aria-label={`${v.title}: ${times(m)} usual views`} onMouseEnter={() => setOn(v.id)} onFocus={() => setOn(v.id)} onBlur={() => setOn(null)} onClick={() => go(videoPath(v.id))}>
+        return <button key={v.id} className={`${m >= 1 ? 'above' : 'below'} ${on === v.id ? 'on' : ''}`} aria-label={`${v.title}: ${times(m)} usual views`} onMouseEnter={() => setOn(v.id)} onFocus={() => setOn(v.id)} onBlur={() => setOn(null)} onClick={() => { const out = outsideUrl(v); if (out === null) go(videoPath(v.id)); else if (out) window.open(out, '_blank', 'noreferrer') }}>
           <i style={m >= 1 ? { bottom: `${100 - line}%`, height: `${h}%` } : { top: `${line}%`, height: `${h}%` }} />
         </button>
       })}

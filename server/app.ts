@@ -10,7 +10,7 @@ import { disconnect, finishSignIn, signInUrl } from './google.ts'
 import { saveKeys } from './keys.ts'
 import { qwenState } from './qwen.ts'
 import * as s from './service.ts'
-import { checkDraft, disconnectTikTok, dropTikTok, finishTikTokSignIn, savedTikToks, saveTikTok, sendPiece, startDraft, tiktokDrafts, tiktokSignInUrl } from './tiktok.ts'
+import { checkDraft, disconnectTikTok, dropTikTok, finishTikTokSignIn, savedTikToks, saveTikTok, sendPiece, startDraft, tiktokDrafts, tiktokSignInUrl, tiktokWant } from './tiktok.ts'
 import { checkUpload, CHUNK, listUploads, parseDetails, sendChunk, setThumbnail, setVisibility, startUpload } from './uploads.ts'
 import { checkVoiceover, deleteVoiceover, getPack, readVoiceover, startVoiceover, voiceState } from './voice.ts'
 
@@ -33,7 +33,7 @@ app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'same-origin')
   c.header('X-Frame-Options', 'DENY')
-  if (!p.startsWith('/demo/')) c.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+  if (!p.startsWith('/demo/')) c.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com https://*.tiktokcdn.com https://*.tiktokcdn-us.com https://*.tiktokcdn-eu.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 })
 app.onError((e, c) => {
   if (e instanceof AppError) return c.json({ error: { code: e.code, message: e.message } }, e.status)
@@ -107,6 +107,9 @@ app.post('/api/videos/:id/visibility', async (c) => {
 })
 
 // --- TikTok ---
+app.get('/api/tiktok/me', async (c) => c.json(await s.tiktokDashboard()))
+app.get('/api/tiktok/audit', async (c) => c.json(await s.tiktokAuditOf()))
+app.get('/api/tiktok/timing', async (c) => c.json(await s.tiktokTiming(q(c, 'tz') || 'UTC')))
 app.get('/api/tiktok/saved', (c) => c.json(savedTikToks()))
 app.post('/api/tiktok/saved', async (c) => { const b = z.object({ link: z.string().max(1000), note: z.string().max(500).optional() }).parse(await body(c)); return c.json(await saveTikTok(b.link, b.note)) })
 app.delete('/api/tiktok/saved', (c) => { dropTikTok(q(c, 'id')); return c.json({ ok: true }) })
@@ -142,7 +145,7 @@ app.get('/auth/callback', async (c) => {
   } catch (e) { return c.redirect(`/settings?google_error=${encodeURIComponent(e instanceof AppError ? e.message : 'Sign-in failed.')}`) }
 })
 
-app.get('/auth/tiktok', (c) => c.redirect(tiktokSignInUrl()))
+app.get('/auth/tiktok', (c) => c.redirect(tiktokSignInUrl(tiktokWant(q(c, 'for')))))
 app.get('/auth/tiktok/callback', async (c) => {
   try {
     if (q(c, 'error')) throw new AppError('tiktok_sign_in', q(c, 'error') === 'access_denied' ? 'TikTok sign-in was cancelled.' : `TikTok refused the sign-in: ${(q(c, 'error_description') || q(c, 'error')).slice(0, 200)}`)

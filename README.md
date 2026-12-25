@@ -1,6 +1,6 @@
 # Swellmark
 
-A YouTube growth tool that runs on your own PC: keyword research, video scorecards, channel tracking, standouts, audits, best time to post, a writing workshop, a coach, voiceovers, uploads, TikTok drafts, a browser extension, and a connection to Claude.
+A YouTube growth tool that runs on your own PC: keyword research, video scorecards, channel tracking, standouts, audits, best time to post, your own TikTok numbers, a writing workshop, a coach, voiceovers, uploads, TikTok drafts, a browser extension, and a connection to Claude.
 
 It is an original product. It is not made or endorsed by YouTube, TikTok or Voicebox.
 
@@ -53,14 +53,17 @@ There are two separate ways to use Claude.
 
 **Inside Swellmark (paid by use).** Only needed if you choose Claude instead of Qwen for writing, coaching and thumbnail reviews. It needs a [Claude Console](https://platform.claude.com/) account, which is billed separately. In Settings press **Open Claude's key page**, create a key and copy it, or run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and set `CLAUDE_AUTH=profile` in `.env.local` (**File > Open keys file**). It uses Claude Opus 5.6 at $4 per million tokens in and $20 out, only when you press a button. It stops at the monthly limit in Settings (default $5), by Swellmark's own estimate. Set a limit in the Console too.
 
-### 4. TikTok drafts (free, optional)
+### 4. TikTok (free, optional)
 
-Searching TikTok, saving videos and posting on TikTok's own page need no keys. Keys are only for sending a video straight to your TikTok inbox, where you finish and post it in the TikTok app.
+Searching TikTok, saving videos and posting on TikTok's own page need no keys. Keys let Swellmark show your own followers and video numbers in Overview, Audit, Best time and Coach, and send a video straight to your TikTok inbox, where you finish and post it in the TikTok app.
 
 1. On [TikTok for Developers](https://developers.tiktok.com/apps/), create an app, add a **Sandbox**, and add your own TikTok account as a target user.
 2. Add **Login Kit** for desktop with this redirect address: `http://127.0.0.1:4310/auth/tiktok/callback`
-3. Add the **Content Posting API** with the `video.upload` permission.
-4. Paste the client key and client secret into Settings, press **Save**, then press **Sign in with TikTok**.
+3. For your numbers, add the scopes `user.info.stats` and `video.list`.
+4. For drafts, add the **Content Posting API** with the `video.upload` scope.
+5. Paste the client key and client secret into Settings, press **Save**, then press **Sign in with TikTok**. If you added only step 3 or only step 4, use the smaller link for that part.
+
+TikTok shares totals only: no views per day, watch time or traffic sources, and nothing about other people's accounts.
 
 TikTok does not approve apps that only post to your own account, so stay in the Sandbox. TikTok decides what a Sandbox may send.
 

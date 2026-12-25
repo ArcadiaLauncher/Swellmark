@@ -10,7 +10,7 @@ import { format } from 'node:util'
 import { app as server } from '../server/app.ts'
 import { config, ENV_FILE, forgetEnvFile, HOME, ROOT } from '../server/config.ts'
 import { signInUrl } from '../server/google.ts'
-import { tiktokSignInUrl } from '../server/tiktok.ts'
+import { tiktokSignInUrl, tiktokWant } from '../server/tiktok.ts'
 import { caught, startCatch, stopCatch } from './catch.ts'
 import { checkForUpdate, installAndReopen, startUpdates, update } from './update.ts'
 
@@ -113,7 +113,7 @@ function createWindow() {
     if (!site) return
     // Google only allows signing in from a real browser, not from a window inside an app. TikTok gets the same.
     e.preventDefault()
-    try { outside(site === 'google' ? signInUrl() : tiktokSignInUrl()) } catch (err) { void w.loadURL(`${APP}/settings?${site}_error=${encodeURIComponent((err as Error).message)}`) }
+    try { outside(site === 'google' ? signInUrl() : tiktokSignInUrl(tiktokWant(url.searchParams.get('for')))) } catch (err) { void w.loadURL(`${APP}/settings?${site}_error=${encodeURIComponent((err as Error).message)}`) }
   })
   w.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' } })
   w.webContents.on('context-menu', (_e, p) => {

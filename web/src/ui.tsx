@@ -1,7 +1,7 @@
 import { ArrowUpRight, Check, CircleAlert, UploadCloud, X } from 'lucide-react'
 import { createContext, useContext, useState, type AnchorHTMLAttributes, type ReactNode, type Ref } from 'react'
-import type { Checklist as List, ScoredVideo, Status, Video } from '../../shared/types.ts'
-import { ago, ApiError, bytes, channelPath, clock, go, isSample, n, times, videoPath } from './lib.ts'
+import type { Checklist as List, ScoredVideo, Status, TikTokVideo, Video } from '../../shared/types.ts'
+import { ago, ApiError, bytes, channelPath, clock, go, isSample, n, outsideUrl, times, videoPath } from './lib.ts'
 
 export const StatusContext = createContext<{ status: Status; reload: () => void }>(null!)
 export const useStatus = () => useContext(StatusContext)
@@ -30,11 +30,11 @@ export function Section({ title, aside, children, className = '', id }: { id?: s
 }
 export function Problem({ error, retry }: { error: ApiError; retry?: () => void }) {
   if (error.code === 'scores_off') return <ScoresOff />
-  const setup = ['claude_not_set_up', 'claude_key', 'google_not_set_up', 'not_connected', 'google_sign_in', 'bad_key', 'api_off', 'claude_limit', 'qwen_missing', 'tiktok_not_connected', 'tiktok_not_set_up', 'tiktok_sign_in'].includes(error.code)
+  const setup = ['claude_not_set_up', 'claude_key', 'google_not_set_up', 'not_connected', 'google_sign_in', 'bad_key', 'api_off', 'claude_limit', 'qwen_missing', 'tiktok_not_connected', 'tiktok_stats_off', 'tiktok_not_set_up', 'tiktok_sign_in'].includes(error.code)
   return <div className="notice bad" role="alert"><CircleAlert aria-hidden /><div><p>{error.message}</p>{setup ? <Link className="button" to="/settings">Open Settings</Link> : retry && <button className="button" onClick={retry}>Try again</button>}</div></div>
 }
 export function ScoresOff() {
-  return <div className="notice"><CircleAlert aria-hidden /><div><p><strong>Scores are off for real YouTube data.</strong> Google only allows apps to calculate their own scores after it approves them. Views, likes and dates still come straight from YouTube.</p><Link className="button" to="/settings#scores">How to turn them on</Link></div></div>
+  return <div className="notice"><CircleAlert aria-hidden /><div><p><strong>Swellmark’s own scores are off.</strong> Google only allows apps to calculate their own scores from YouTube data after it approves them, and one switch covers YouTube and TikTok. Views, likes and dates still come straight from YouTube and TikTok.</p><Link className="button" to="/settings#scores">How to turn them on</Link></div></div>
 }
 export function Loading({ rows = 4 }: { rows?: number }) {
   return <div className="loading" role="status"><span className="sr">Loading</span>{Array.from({ length: rows }, (_, i) => <i key={i} />)}</div>
@@ -42,8 +42,8 @@ export function Loading({ rows = 4 }: { rows?: number }) {
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) { return <div className="empty"><p>{children}</p>{action}</div> }
 
 /** Says that a number is ours, and how it was worked out. */
-export function Estimate({ children }: { children: ReactNode }) {
-  return <details className="estimate"><summary>Swellmark estimate, not YouTube data. How it works</summary><div>{children}</div></details>
+export function Estimate({ children, site = 'YouTube' }: { children: ReactNode; site?: 'YouTube' | 'TikTok' }) {
+  return <details className="estimate"><summary>Swellmark estimate, not {site} data. How it works</summary><div>{children}</div></details>
 }
 export function Multiple({ v }: { v: ScoredVideo }) {
   const m = v.scores?.multiple
@@ -51,7 +51,18 @@ export function Multiple({ v }: { v: ScoredVideo }) {
   return <span className={`multiple ${m >= 2 ? 'high' : m < 0.8 ? 'low' : ''}`} title="Views compared with this channel's usual. Swellmark estimate.">{times(m)} <small>usual</small></span>
 }
 export function Thumb({ v }: { v: Video }) {
-  return <span className="thumb"><img src={v.thumb} alt="" width={160} height={90} loading="lazy" /><small>{clock(v.durationSec)}</small></span>
+  return <span className="thumb">{v.thumb && <img src={v.thumb} alt="" width={160} height={90} loading="lazy" onError={(e) => { e.currentTarget.hidden = true }} />}<small>{clock(v.durationSec)}</small></span>
+}
+/** The user's own TikToks. Each opens on TikTok. */
+export function TikTokList({ videos, limit = 6 }: { videos: TikTokVideo[]; limit?: number }) {
+  const [max, setMax] = useState(limit)
+  return <>
+    <ul className="videos">{videos.slice(0, max).map((v) => <li key={v.id}>
+      <a href={v.url || undefined} target="_blank" rel="noreferrer" className="video"><Thumb v={v} /><span className="video-text"><strong>{v.title}</strong><span className="meta">{n(v.views)} views, {n(v.likes)} likes, {n(v.comments)} comments, {n(v.shares)} shares, {ago(v.publishedAt)}</span></span></a>
+      <span className="video-side"><Multiple v={v} /></span>
+    </li>)}</ul>
+    {videos.length > max && <button className="button more" onClick={() => setMax(max + 20)}>Show {Math.min(20, videos.length - max)} more</button>}
+  </>
 }
 export function VideoList({ videos, limit = 12, channel = true }: { videos: (Video | ScoredVideo)[]; limit?: number; channel?: boolean }) {
   const [max, setMax] = useState(limit)

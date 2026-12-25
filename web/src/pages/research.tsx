@@ -1,10 +1,11 @@
+import { ArrowUpRight } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Channel as Ch, Checklist, KeywordReport, ScoredVideo, Video } from '../../../shared/types.ts'
 import { MarkChart } from '../charts.tsx'
 import { freshCount } from '../../../shared/metrics.ts'
 import { askCoach } from '../ai.tsx'
 import { planLike, planVideo } from '../draft.ts'
-import { ago, api, channelPath, clock, full, go, isSample, n, pct, times, useAction, useApi } from '../lib.ts'
+import { ago, api, channelPath, clock, full, go, isSample, n, pct, tiktokSearch, times, useAction, useApi } from '../lib.ts'
 import { ChecklistView, Copy, Empty, Estimate, Link, Loading, Meter, Page, Problem, Ring, ScoresOff, Section, Tabs, useStatus, VideoGrid, VideoList, YouTubeLink } from '../ui.tsx'
 
 const verdict = (s: number) => (s >= 65 ? 'Worth a video' : s >= 45 ? 'Possible with a fresh angle' : 'Hard to win or little interest')
@@ -42,6 +43,7 @@ export function Keywords({ q }: { q: string }) {
         <Section title="Related terms">
           {data.related.length ? <ul className="terms">{data.related.map((r) => <li key={r.term}><Link to={`/keywords?q=${encodeURIComponent(r.term)}`}>{r.term}</Link><span className="meta">in {r.videos} videos{r.medianViews !== null && `, ${n(r.medianViews)} typical views`}</span></li>)}</ul> : <Empty>The top results share no other phrases.</Empty>}
           <p className="meta">Phrases found in the titles and tags of the ranking videos.</p>
+          <p><a className="button small" href={tiktokSearch(data.query)} target="_blank" rel="noreferrer">Search this on TikTok <ArrowUpRight aria-hidden /></a></p>
         </Section>
       </div>
       <Section title="Videos that rank now" aside={<div className="actions"><button className="button small" onClick={() => askCoach(`I am thinking about a video on "${data.query}". These titles rank now: ${data.videos.slice(0, 8).map((v) => `"${v.title}"`).join(', ')}. What angle is missing that would fit my channel?`)}>Ask the coach for an angle</button><Link className="button small primary" to={`/workshop?topic=${encodeURIComponent(data.query)}`}>Plan a video on this</Link></div>}><Tabs label="Sort by" value={sort} options={[['rank', 'Search order'], ['views', 'Most views'], ['new', 'Newest']]} onChange={setSort} />{data.videos.length ? <VideoList key={sort} videos={sorted} /> : <Empty>No videos found. Try fewer words.</Empty>}</Section>
