@@ -1,12 +1,14 @@
-// Posts to YouTube and TikTok through Buffer (buffer.com). TikTok has approved it. TikTok keeps posts from unapproved apps private and does not approve personal ones.
+// The one place posts start. YouTube videos go straight to YouTube (direct.ts). TikToks go through Buffer (buffer.com), which TikTok has approved:
+// TikTok keeps posts from unapproved apps private and does not approve personal ones.
 import { randomUUID } from 'node:crypto'
 import { open, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
-import { nextPiece } from '../shared/metrics.ts'
+import { nextPiece, tagChars } from '../shared/metrics.ts'
 import type { Post, PostAccount, PostSite, YouTubeDetails } from '../shared/types.ts'
 import { AppError, config } from './config.ts'
+import { askUpload, checkVideo, openUpload, sendPiece, youtubeAccount } from './direct.ts'
 import { fileInFolder } from './files.ts'
 
 // Beside the other TikTok data, because it is never sample data.
@@ -47,21 +49,24 @@ export async function checkBufferKey(key: string) {
 export const bufferConfigured = () => Boolean(config.bufferKey)
 const NAME = { youtube: 'YouTube', tiktok: 'TikTok' }
 let known: { at: number; list: PostAccount[] } | null = null
-/** The YouTube and TikTok accounts connected in Buffer. Asked for at most every 5 minutes, because Buffer limits requests. */
+/** The user's own YouTube channel, and the TikTok accounts connected in Buffer. */
 export async function postAccounts(site?: PostSite, fresh = false): Promise<PostAccount[]> {
-  const only = (list: PostAccount[]) => (site ? list.filter((a) => a.site === site) : list)
-  if (!fresh && known && Date.now() - known.at < 300_000) return only(known.list)
+  if (site) return site === 'youtube' ? youtubeAccount(fresh) : bufferAccounts(fresh)
+  return [...await youtubeAccount(fresh), ...(bufferConfigured() ? await bufferAccounts(fresh) : [])]
+}
+/** The TikTok accounts connected in Buffer. Asked for at most every 5 minutes, because Buffer limits requests. */
+async function bufferAccounts(fresh = false): Promise<PostAccount[]> {
+  if (!fresh && known && Date.now() - known.at < 300_000) return known.list
   const list: PostAccount[] = []
   for (const { id } of await organizations()) {
     const r = await ask<{ channels: { id: string; name: string; displayName: string | null; service: string; isDisconnected: boolean; isLocked: boolean }[] }>(
       'query Channels($input: ChannelsInput!) { channels(input: $input) { id name displayName service isDisconnected isLocked } }', { input: { organizationId: id } })
     for (const c of r.channels) {
-      const s = c.service.toLowerCase()
-      if (s === 'tiktok' || s === 'youtube') list.push({ id: c.id, site: s, organization: id, name: c.displayName || c.name, ready: !c.isDisconnected && !c.isLocked })
+      if (c.service.toLowerCase() === 'tiktok') list.push({ id: c.id, site: 'tiktok', organization: id, name: c.displayName || c.name, ready: !c.isDisconnected && !c.isLocked })
     }
   }
   known = { at: Date.now(), list }
-  return only(list)
+  return list
 }
 
 // --- Posts ---
@@ -81,33 +86,42 @@ const youtube = z.object({
   categoryId: z.string().regex(/^\d+$/).default('20'),
   privacy: z.enum(['private', 'unlisted', 'public']).default('private'),
   madeForKids: z.boolean({ error: 'Say whether the video is made for kids. YouTube requires an answer.' }),
-  short: z.boolean({ error: 'Say whether it is a Short or a regular video.' }),
+  tags: z.array(z.string().trim().min(1)).refine((t) => tagChars(t) <= 500, 'YouTube allows 500 characters of tags.').default([]),
   notify: z.boolean().default(true),
 })
 export interface NewPost { site: PostSite; name: string; size: number; text: string; account?: string; /** Scheduled for this time. Right away without it. */ at?: string; youtube?: unknown }
 const soon = (at: string | undefined, ms: number) => at !== undefined && !(Date.parse(at) > Date.now() + ms)
 export async function startPost(p: NewPost): Promise<Post> {
-  const site = NAME[p.site]
-  if (!VIDEO_EXT.includes(path.extname(p.name).toLowerCase())) throw new AppError('not_video', 'Buffer accepts MP4, MOV, M4V, AVI and WebM videos.')
+  const direct = p.site === 'youtube', site = NAME[p.site]
+  if (!VIDEO_EXT.includes(path.extname(p.name).toLowerCase())) throw new AppError('not_video', 'Use an MP4, MOV, M4V, AVI or WebM video.')
   if (!p.size) throw new AppError('empty_file', 'That file is empty.')
-  if (p.size > 1000 ** 3) throw new AppError('too_big', 'Buffer allows videos up to 1 GB.')
+  if (!direct && p.size > 1000 ** 3) throw new AppError('too_big', 'Buffer allows videos up to 1 GB.')
   const text = p.text.trim()
   let details: YouTubeDetails | undefined
   if (p.site === 'youtube') {
     const r = youtube.safeParse(p.youtube)
     if (!r.success) throw new AppError('bad_details', r.error.issues[0].message)
     details = r.data
-    // Buffer does not check the length, and the post would fail later.
     if (Buffer.byteLength(text) > 5000) throw new AppError('too_long', 'YouTube allows 5,000 bytes in a description.')
     if (/[<>]/.test(text)) throw new AppError('bad_details', 'Descriptions cannot contain < or >.')
+    if (p.at && details.privacy !== 'public') throw new AppError('bad_details', 'A scheduled video goes public at that time. Choose public, or leave out the time.')
   } else if (text.length > 2200) throw new AppError('too_long', 'TikTok allows captions of up to 2,200 characters.')
   if (soon(p.at, 5 * 60_000)) throw new AppError('bad_details', 'Pick a time at least 5 minutes from now.')
   const accounts = await postAccounts(p.site)
+  if (direct && !accounts.length) throw new AppError('not_connected', 'Sign in with Google in Settings first, so Swellmark can post to your channel.', 401)
   if (!accounts.length) throw new AppError('no_account', `Buffer has no ${site} account yet. Connect yours in Buffer, then try again.`, 409)
   if (!p.account && accounts.length > 1) throw new AppError('which_account', `Choose the ${site} account: ${accounts.map((a) => a.name).join(', ')}.`)
   const to = p.account ? accounts.find((a) => a.id === p.account || a.name === p.account) : accounts[0]
-  if (!to) throw new AppError('no_account', `That ${site} account is not connected in Buffer.`, 404)
+  if (!to) throw new AppError('no_account', `That ${site} account is not connected.`, 404)
+  if (direct && !to.ready) throw new AppError('google_sign_in', 'Your Google sign-in does not allow uploads yet. Sign in again in Settings and tick every box.', 403)
   if (!to.ready) { known = null; throw new AppError('no_account', `Buffer has lost its connection to ${to.name}. Connect it again in Buffer, then try again.`, 409) }
+
+  const add = (url: string) => {
+    const rec: Post = { id: randomUUID(), site: p.site, ...(direct ? { direct } : {}), fileName: path.basename(p.name), size: p.size, received: 0, text, ...(details ? { youtube: details } : {}), at: p.at ? new Date(p.at).toISOString() : null, account: { id: to.id, name: to.name }, status: 'uploading', error: null, link: null, createdAt: new Date().toISOString() }
+    db.prepare('INSERT INTO posts VALUES (?, ?, ?, NULL, ?, ?)').run(rec.id, url, rec.status, JSON.stringify(rec), Date.now())
+    return rec
+  }
+  if (details) return add(await openUpload({ size: p.size, text, at: p.at ? new Date(p.at).toISOString() : null, youtube: details }))
 
   const meta = Object.entries({ filename: path.basename(p.name), organizationId: to.organization }).map(([k, v]) => `${k} ${Buffer.from(v).toString('base64')}`).join(',')
   const base = `${config.bufferUploadBase}/uploads`
@@ -118,17 +132,25 @@ export async function startPost(p: NewPost): Promise<Post> {
   if (!res.ok || !where) throw new AppError('buffer', `Buffer did not accept the video (${res.status}).`, 502)
   const url = new URL(where, base)
   if (url.origin !== new URL(base).origin) throw new AppError('buffer', 'Buffer sent the upload to an unknown address, so it was stopped.', 502) // the key goes with every piece
-  const rec: Post = { id: randomUUID(), site: p.site, fileName: path.basename(p.name), size: p.size, received: 0, text, ...(details ? { youtube: details } : {}), at: p.at ? new Date(p.at).toISOString() : null, account: { id: to.id, name: to.name }, status: 'uploading', error: null, link: null, createdAt: new Date().toISOString() }
-  db.prepare('INSERT INTO posts VALUES (?, ?, ?, NULL, ?, ?)').run(rec.id, url.href, rec.status, JSON.stringify(rec), Date.now())
-  return rec
+  return add(url.href)
 }
 
+function onYouTube(rec: Post, videoId: string) {
+  db.prepare('UPDATE posts SET post_id = ? WHERE id = ?').run(videoId, rec.id)
+  return save({ ...rec, received: rec.size, status: 'publishing', link: `https://www.youtube.com/watch?v=${videoId}` })
+}
 const auth = () => ({ Authorization: `Bearer ${config.bufferKey}`, 'Tus-Resumable': '1.0.0' })
 export async function sendPostPiece(id: string, start: number, bytes: Uint8Array): Promise<Post> {
   const { rec, url } = row(id)
   if (rec.status !== 'uploading' || start !== rec.received) return rec
   const [, end] = nextPiece(rec)
   if (start + bytes.length !== end) throw new AppError('bad_chunk', 'That piece of the file has the wrong size.')
+  if (rec.direct) {
+    const got = await sendPiece(rec, url, start, bytes)
+    if ('failed' in got) return fail(rec, got.failed)
+    if ('received' in got) return save({ ...rec, received: got.received })
+    return onYouTube(rec, got.videoId)
+  }
   const res = await fetch(url, { method: 'PATCH', headers: { ...auth(), 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': String(start) }, body: bytes as BodyInit, signal: AbortSignal.timeout(300_000) }).catch(() => null)
   if (!res || res.status >= 500) throw offline()
   const no = refusal(res)
@@ -151,12 +173,10 @@ async function publish(rec: Post, asset: string): Promise<Post> {
   if (rec.at && soon(rec.at, 60_000)) return fail(rec, 'The time you picked passed while the video was uploading. Nothing was posted.')
   if (!db.prepare("UPDATE posts SET status = 'posting' WHERE id = ? AND status = 'uploading'").run(rec.id).changes) return row(rec.id).rec
   rec = save({ ...rec, status: 'posting' })
-  const y = rec.youtube
   try {
     const { createPost: r } = await ask<{ createPost: { post?: { id: string }; message?: string } }>(
       'mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }',
-      { input: { channelId: rec.account.id, text: rec.text, schedulingType: 'automatic', ...(rec.at ? { mode: 'customScheduled', dueAt: rec.at } : { mode: 'shareNow' }), needsApproval: false, assets: [{ video: { id: asset } }],
-        ...(y ? { metadata: { youtube: { title: y.title, categoryId: y.categoryId, privacy: y.privacy, madeForKids: y.madeForKids, notifySubscribers: y.notify, type: y.short ? 'short' : 'regularVideo' } } } : {}) } })
+      { input: { channelId: rec.account.id, text: rec.text, schedulingType: 'automatic', ...(rec.at ? { mode: 'customScheduled', dueAt: rec.at } : { mode: 'shareNow' }), needsApproval: false, assets: [{ video: { id: asset } }] } })
     if (r?.message) return fail(rec, `Buffer did not post it: ${r.message.slice(0, 300)}`)
     if (!r?.post?.id) return fail(rec, UNSURE)
     db.prepare('UPDATE posts SET post_id = ? WHERE id = ?').run(r.post.id, rec.id)
@@ -170,9 +190,15 @@ async function publish(rec: Post, asset: string): Promise<Post> {
 
 type Remote = { status: string; externalLink: string | null; error: { message: string } | null }
 export async function checkPost(id: string): Promise<Post> {
-  const { rec, postId, at } = row(id)
+  const { rec, postId, at, url } = row(id)
+  if (rec.direct && rec.status === 'uploading') {
+    if (Date.now() - at < 330_000) return rec // a piece may still be on its way: each gets 5 minutes
+    const got = await askUpload(rec, url)
+    return 'videoId' in got ? onYouTube(rec, got.videoId) : fail(rec, 'failed' in got ? got.failed : 'It stopped before it finished. Nothing was posted. Start it again.')
+  }
   if (rec.status === 'posting' && Date.now() - at > 120_000) return fail(rec, UNSURE) // Swellmark closed in the middle
   if (rec.status !== 'publishing' || !postId) return rec
+  if (rec.direct) return save({ ...rec, ...await checkVideo(rec, postId) })
   const r = await ask<{ post: Remote | Remote[] | null }>('query Post($input: PostInput!) { post(input: $input) { status externalLink error { message } } }', { input: { id: postId } })
   const p = Array.isArray(r.post) ? r.post[0] : r.post
   if (p?.status === 'sent') return save({ ...rec, status: 'posted', link: p.externalLink && /^https:\/\//.test(p.externalLink) ? p.externalLink : null })
@@ -204,6 +230,9 @@ async function pump(rec: Post, file: string) {
         await new Promise((r) => setTimeout(r, 1000 * 2 ** misses))
       }
     }
-  } catch (e) { fail(rec, `${(e as Error).message} Nothing was posted.`) } finally { await fh.close() }
+  } catch (e) {
+    // YouTube may have the whole video although its answer got lost. checkPost finds out.
+    if (!(rec.direct && nextPiece(rec)[1] === rec.size && e instanceof AppError && e.code === 'offline')) fail(rec, `${(e as Error).message} Nothing was posted.`)
+  } finally { await fh.close() }
 }
 export function wipePosts() { db.exec('DELETE FROM posts'); known = null }

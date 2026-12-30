@@ -4,12 +4,13 @@ import { after, test } from 'node:test'
 import { fake, json, temp } from './helpers.ts'
 
 const seen: { path: string; key?: string; auth?: string; body: string }[] = []
-let claudeBody: any = null
+let claudeBody: any = null, down = false
 
 const google = await fake((req, body, res) => {
   const url = new URL(req.url!, 'http://x')
   seen.push({ path: url.pathname + url.search, key: req.headers['x-goog-api-key'] as string, auth: req.headers.authorization, body: body.length < 5000 ? body.toString() : '' })
   const p = url.pathname
+  if (down) return json(res, { error: { message: 'down' } }, 500)
   if (p === '/token') return json(res, { access_token: 'fresh', refresh_token: 'r', expires_in: 3600 })
   if (p === '/youtube/v3/search') {
     if (url.searchParams.get('q') === 'nokey') return json(res, { error: { message: 'bad', errors: [{ reason: 'badRequest' }], details: [{ reason: 'API_KEY_INVALID' }] } }, 400)
@@ -28,7 +29,7 @@ after(() => { google.close(); claude.close() })
 
 Object.assign(process.env, { WORKSHOP_AI: 'claude', SWELLMARK_NO_ENV_FILE: '1', DATA_DIR: temp(), UPLOAD_FOLDER: temp(), VOICE_FOLDER: temp(), YOUTUBE_API_KEY: 'k', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'sec', ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: claude.base, TEST_GOOGLE_BASE: google.base, CLAUDE_MONTHLY_LIMIT_USD: '0.03' })
 const { app } = await import('../server/app.ts')
-const { setSetting, usedOn, pacificDay, addUsage } = await import('../server/db.ts')
+const { addUsage, db, pacificDay, setSetting, usedOn } = await import('../server/db.ts')
 const { config } = await import('../server/config.ts')
 
 const req = (p: string, init: RequestInit = {}, headers: Record<string, string> = {}) => app.request(`http://localhost:4310${p}`, { ...init, headers: { host: 'localhost:4310', ...headers, ...(init.headers as Record<string, string>) } })
@@ -56,6 +57,31 @@ test('the daily search limit stops new searches but not saved ones', async () =>
   addUsage(pacificDay(), 'search', 100)
   assert.equal((await get('/api/keyword?q=other')).error.code, 'quota')
   assert.equal((await get('/api/keyword?q=stew')).videos.length, 2)
+})
+test('a refresh gets new numbers, never a new search, and keeps the old ones when YouTube is down', async () => {
+  const press = (p: string) => req(p, {}, { 'x-refresh': '1' })
+  const older = (min: number) => db.prepare('UPDATE cache SET at = at - ?').run(min * 60_000)
+  const calls = async (p: () => unknown) => { const n = seen.length; await p(); return seen.slice(n).map((s) => s.path.split('?')[0].split('/').pop()).sort() }
+  const id = 'UCxxxxxxxxxxxxxxxxxxxxxx'
+  await get(`/api/channel?ref=${id}`)
+  assert.deepEqual(await calls(() => press(`/api/channel?ref=${id}`)), [], 'at most once a minute')
+  older(10)
+  assert.deepEqual(await calls(() => get(`/api/channel?ref=${id}`)), [], 'another channel keeps its hour')
+  const kept = await req(`/api/channel?ref=${id}`)
+  assert.ok(Date.now() - Number(kept.headers.get('x-data-at')) >= 10 * 60_000, 'says how old it is')
+  down = true
+  const r = await press(`/api/channel?ref=${id}`)
+  assert.equal(r.status, 200); assert.ok(r.headers.get('x-data-problem')); assert.equal((await r.json() as any).uploads.length, 1)
+  down = false
+  assert.deepEqual(await calls(() => press(`/api/channel?ref=${id}`)), ['channels', 'playlistItems', 'videos'])
+  older(10)
+  assert.deepEqual(await calls(() => press('/api/keyword?q=stew')), ['videos'], 'views are new, the search is not')
+  // The user's own channel is asked about again by itself, and screens loading together share one answer.
+  setSetting('my_channel', id); older(10)
+  assert.deepEqual(await calls(() => Promise.all([get('/api/dashboard'), get('/api/dashboard')])), ['channels', 'playlistItems', 'videos'])
+  older(10); addUsage(pacificDay(), 'general', 8000)
+  assert.deepEqual(await calls(() => get('/api/dashboard')), [], 'saves the last lookups of the day')
+  addUsage(pacificDay(), 'general', -8000); setSetting('my_channel', null)
 })
 test('other websites cannot use the app', async () => {
   assert.equal((await req('/api/status', {}, { host: 'evil.example' })).status, 403)

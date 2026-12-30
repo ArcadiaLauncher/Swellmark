@@ -1,10 +1,12 @@
 // TikTok sign-in, own numbers and saved links, against a stand-in for TikTok.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
 import { fake, json, temp } from './helpers.ts'
 
-let scope: string | undefined = 'user.info.basic,video.upload', noScope = false, lists = 0, followers = 1200, form = new URLSearchParams(), refreshes = 0
+let scope: string | undefined = 'user.info.basic,video.upload', noScope = false, down = false, lists = 0, followers = 1200, form = new URLSearchParams(), refreshes = 0
 const srv = await fake((req, body, res) => {
   const p = req.url!.split('?')[0]
   if (p.startsWith('/v2/oauth/') && req.headers['content-type'] !== 'application/x-www-form-urlencoded') return json(res, { error: 'invalid_request', error_description: 'The request parameters are malformed.' }) // as the real one does
@@ -14,6 +16,7 @@ const srv = await fake((req, body, res) => {
     if (form.get('grant_type') === 'refresh_token') refreshes++
     return json(res, { access_token: `access-${refreshes}`, refresh_token: `refresh-${refreshes}`, expires_in: 30, scope })
   }
+  if (down && !p.startsWith('/v2/oauth/')) return json(res, { error: { code: 'internal_error', message: 'busy' } }, 500)
   if (p === '/v2/video/list/') {
     if (noScope) return json(res, { data: {}, error: { code: 'scope_not_authorized', message: 'x' } }, 401)
     lists++
@@ -70,10 +73,22 @@ test('own numbers: every page is read once, then kept for a while', async () => 
   const [a] = await Promise.all([get('/api/tiktok/me'), get('/api/tiktok/me')])
   assert.equal(lists, 2, 'two pages, asked for once'); await get('/api/tiktok/audit'); assert.equal(lists, 2)
   assert.equal(a.followers, 1200); assert.equal(a.videos.length, 25); assert.equal(a.days.length, 1)
+  assert.equal(a.days[0].likes, 9000); assert.equal(a.days[0].views, a.videos.reduce((x: number, v: any) => x + (v.views ?? 0), 0))
   assert.deepEqual(a.last28, { posts: 8, views: 12_000, likes: 800, comments: 40, shares: 56 })
   assert.equal(a.videos[0].scores.multiple, 5); assert.deepEqual(a.videos[0].tags, ['roblox'])
   assert.equal(a.videos[1].scores.multiple, 1, 'a long TikTok is compared with the rest')
   assert.equal(a.videos[2].url, '', 'only web links are kept'); assert.equal(a.videos[3].title, 'No caption')
+})
+test('numbers are asked for again after 5 minutes, and stay when TikTok is down', async () => {
+  const db = new DatabaseSync(path.join(process.env.DATA_DIR!, 'tiktok.db')), older = (min: number) => db.prepare('UPDATE mine SET at = at - ?').run(min * 60_000), before = lists
+  older(3); await get('/api/tiktok/me'); assert.equal(lists, before)
+  await req('/api/tiktok/me', { headers: { 'x-refresh': '1' } }); assert.equal(lists, before + 2, 'Refresh does not wait')
+  older(6); await get('/api/tiktok/me'); assert.equal(lists, before + 4)
+  older(6); down = true
+  const r = await req('/api/tiktok/me')
+  assert.equal(r.status, 200); assert.match(decodeURIComponent(r.headers.get('x-data-problem')!), /TikTok answered/)
+  older(240); assert.equal((await req('/api/tiktok/me')).status, 502, 'too old to show as current')
+  down = false; await get('/api/tiktok/me'); lists = before; db.close()
 })
 test('audit, best time and the coach use the same numbers', async () => {
   assert.equal((await get('/api/tiktok/audit')).audit.sample, 25)

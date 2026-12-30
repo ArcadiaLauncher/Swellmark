@@ -97,12 +97,12 @@ export interface Status {
   google: { configured: boolean; connected: boolean; channelTitle: string | null; project: string | null }
   /** stats: whether the user's TikTok sign-in shares their numbers. */
   tiktok: { configured: boolean; connected: boolean; name: string | null; stats: boolean }
-  /** Buffer posts to YouTube and TikTok for the user. */
+  /** Buffer posts to TikTok for the user. */
   buffer: { configured: boolean }
   /** Who writes in the workshop, answers in the coach and reviews thumbnails. */
   ai: 'qwen' | 'claude'
   claude: { connected: boolean; model: string; spentUsd: number; limitUsd: number }
-  quota: { search: Usage; general: Usage }
+  quota: { search: Usage; general: Usage; upload: Usage }
   myChannelId: string | null
   uploadFolder: string
   desktop: boolean
@@ -120,19 +120,22 @@ export interface Usage { used: number; limit: number }
 
 /** One of the user's own public TikToks. */
 export interface TikTokVideo extends ScoredVideo { url: string; shares: number | null }
-/** TikTok gives totals only, so Swellmark notes the followers once a day to show how they change. */
-export interface TikTokAccount { name: string; avatar: string; followers: number | null; likes: number | null; videoCount: number | null; videos: TikTokVideo[]; days: { date: string; followers: number }[]; fetchedAt: string }
+/** TikTok gives totals only, so Swellmark notes them once a day to show how they change. views: all views on the newest 100 public videos. Null on days from before 0.11. */
+export interface GrowthDay { date: string; followers: number; likes: number | null; views: number | null }
+export interface TikTokAccount { name: string; avatar: string; followers: number | null; likes: number | null; videoCount: number | null; videos: TikTokVideo[]; days: GrowthDay[]; fetchedAt: string }
 export interface PostTotals { posts: number; views: number; likes: number; comments: number; shares: number }
 
 export interface SavedTikTok { id: string; author: string; url: string; note: string; savedAt: string }
 export type PostSite = 'youtube' | 'tiktok'
-/** An account connected in Buffer. ready is false when Buffer has lost its connection. */
+/** Where a post can go: the signed-in YouTube channel, or a TikTok connected in Buffer. ready is false when it has to be connected again. */
 export interface PostAccount { id: string; site: PostSite; organization: string; name: string; ready: boolean }
-export interface YouTubeDetails { title: string; categoryId: string; privacy: 'private' | 'unlisted' | 'public'; madeForKids: boolean; short: boolean; notify: boolean }
-/** A video posted through Buffer. posting: Buffer is being asked, once. publishing: Buffer has it, and sends it on now or at the time in "at". */
+export interface YouTubeDetails { title: string; categoryId: string; privacy: 'private' | 'unlisted' | 'public'; madeForKids: boolean; notify: boolean; tags?: string[] }
+/** A posted video. posting: Buffer is being asked, once. publishing: YouTube or Buffer has it, and it goes out now or at the time in "at". */
 export interface Post {
   id: string
   site: PostSite
+  /** Sent straight to YouTube. Missing on TikToks, and on YouTube posts from 0.10, which went through Buffer. */
+  direct?: boolean
   fileName: string
   size: number
   received: number

@@ -17,6 +17,7 @@ export function startUpdates() {
   const a = updater.autoUpdater
   a.logger = null
   a.allowDowngrade = false
+  a.allowPrerelease = false // a preview copy still moves on to the next real release
   a.on('update-available', (i) => { update.state = 'downloading'; update.next = i.version; update.percent = 0 })
   a.on('download-progress', (p) => { update.percent = Math.round(p.percent) })
   a.on('update-not-available', () => { update.state = 'current' })

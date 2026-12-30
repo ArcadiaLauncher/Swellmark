@@ -7,6 +7,7 @@ import * as s from './service.ts'
 import { checkPost, listPosts, postAccounts, postFromFolder, uploadableFiles } from './buffer.ts'
 import { savedTikToks, saveTikTok, searchUrl } from './tiktok.ts'
 import { checkVoiceover, startVoiceover, voiceState } from './voice.ts'
+import { growth } from '../shared/metrics.ts'
 import type { ScoredVideo, TikTokVideo } from '../shared/types.ts'
 
 const NOTE = config.demo
@@ -54,29 +55,30 @@ tool('find_standouts', 'Find standouts', 'Finds videos from tracked channels tha
 tool('trending_videos', 'Trending videos', 'Shows the most viewed recent videos on a topic. Uses 1 of 100 daily searches.', { topic: z.string().min(1), days: z.number().int().min(1).max(30).default(7) }, false, async ({ topic, days }) => (await s.trending(topic, days, '')).slice(0, 25).map((v) => ({ id: v.id, title: v.title, channel: v.channelTitle, views: v.views, published: v.publishedAt })))
 
 tool('list_upload_files', 'Files ready to upload', 'Lists the video files in the upload folder. Claude can upload only from that folder.', {}, false, async () => ({ folder: config.uploadFolder, files: await uploadableFiles() }))
-tool('posting_accounts', 'Accounts to post to', 'Lists the YouTube and TikTok accounts connected in Buffer, which upload_video and post_tiktok can post to. This is real data, never sample data.', {}, false, () => postAccounts())
-const AFTER = 'Swellmark sends no AI label: remind the user to add it themself if the video needs one. Never call this again for the same video after an unclear result: check post_status and ask the user to look. Returns at once; check post_status, and keep Claude open until Buffer has the video.'
+tool('posting_accounts', 'Accounts to post to', 'Lists the signed-in YouTube channel and the TikTok accounts connected in Buffer, which upload_video and post_tiktok can post to. If ready is false, the user has to connect that account again in Settings (YouTube) or Buffer (TikTok). This is real data, never sample data.', {}, false, () => postAccounts())
+const AFTER = 'Swellmark sends no AI label: remind the user to add it themself if the video needs one. Never call this again for the same video after an unclear result: check post_status and ask the user to look. Returns at once; check post_status, and keep Claude open until its status is no longer uploading.'
 const at = z.string().datetime({ offset: true }).optional().describe('ISO time with offset, at least 5 minutes away. Only when the user asked to schedule it')
 const account = z.string().optional().describe('Name or id from posting_accounts. Needed only when there is more than one')
-tool('upload_video', 'Post a video to YouTube', `Really posts a file from the upload folder to the user’s YouTube through Buffer, even when YouTube data is sample data. Who can see it cannot be changed from here afterwards, only in YouTube Studio. Tags, a thumbnail and the paid promotion label must be added there too. First show the user every detail and get a clear yes for this exact post. ${AFTER}`, {
+tool('upload_video', 'Post a video to YouTube', `Really posts a file from the upload folder straight to the user’s YouTube channel, up to 100 a day. With publish_at, YouTube itself makes it public then, even if this computer is off. Who can see it cannot be changed from here afterwards, only in YouTube Studio. A thumbnail and the paid promotion label must be added there too. YouTube decides by itself what is a Short: upright or square, 3 minutes or less. First show the user every detail and get a clear yes for this exact post. ${AFTER}`, {
   file: z.string().describe('File name in the upload folder'), title: z.string().max(100), description: z.string().default(''),
   category_id: z.string().default('20').describe('20 Gaming, 27 Education, 28 Science and tech, 24 Entertainment, 22 People and blogs, 10 Music'),
-  made_for_kids: z.boolean().describe('The user’s own answer'), short: z.boolean().describe('True for a YouTube Short, false for a regular video'),
-  visibility: z.enum(['private', 'unlisted', 'public']).default('private').describe('Private unless the user asked for something else'), publish_at: at, account,
-}, true, async (a) => postFromFolder({ site: 'youtube', name: a.file, text: a.description, at: a.publish_at, account: a.account, youtube: { title: a.title, categoryId: a.category_id, privacy: a.visibility, madeForKids: a.made_for_kids, short: a.short } }))
+  made_for_kids: z.boolean().describe('The user’s own answer'), tags: z.array(z.string()).default([]).describe('Up to 500 characters in total'),
+  visibility: z.enum(['private', 'unlisted', 'public']).default('private').describe('Private unless the user asked for something else. Must be public with publish_at'), publish_at: at, account,
+}, true, async (a) => postFromFolder({ site: 'youtube', name: a.file, text: a.description, at: a.publish_at, account: a.account, youtube: { title: a.title, categoryId: a.category_id, privacy: a.visibility, madeForKids: a.made_for_kids, tags: a.tags } }))
 tool('post_tiktok', 'Post a video on TikTok', `Really posts a file from the upload folder to the user’s TikTok through Buffer, for people to see, even when YouTube data is sample data. It cannot be taken back from here. First show the user the file, caption, account and time, and get a clear yes for this exact post. ${AFTER}`, {
   file: z.string().describe('File name in the upload folder'), caption: z.string().max(2200).describe('Caption with hashtags'), publish_at: at, account,
 }, true, async (a) => postFromFolder({ site: 'tiktok', name: a.file, text: a.caption, at: a.publish_at, account: a.account }))
-tool('post_status', 'Post status', 'Shows progress of a YouTube or TikTok post, and its link once it is posted. Leave post_id empty to list recent posts.', { post_id: z.string().optional() }, false, async ({ post_id }) => (post_id ? checkPost(post_id) : listPosts().slice(0, 20)))
+tool('post_status', 'Post status', 'Shows progress of a YouTube or TikTok post, and its link once it is posted. If TikTok refused a post as spam, do not send it again: tell the user to post it by hand at tiktok.com/tiktokstudio/upload with the same file and caption. Leave post_id empty to list recent posts.', { post_id: z.string().optional() }, false, async ({ post_id }) => (post_id ? checkPost(post_id) : listPosts().slice(0, 20)))
 
 const TIKTOK_REAL = 'This is real data, never sample data. Needs TikTok connected in Settings with stats allowed.'
 const briefTikTok = (v: TikTokVideo) => ({
   link: v.url, caption: v.title, published: v.publishedAt, seconds: v.durationSec, views: v.views, likes: v.likes, comments: v.comments, shares: v.shares,
   ...(v.scores ? { swellmark_estimates: { times_usual_views: round(v.scores.multiple), usual_views: round(v.scores.usualViews, 0) } } : {}),
 })
-tool('my_tiktok', 'My TikTok', `Shows the user’s own TikTok: followers, total likes, how followers changed on the days Swellmark checked, and recent public videos with views, likes, comments and shares. TikTok gives no watch time or traffic sources. ${TIKTOK_REAL}`, {}, false, async () => {
-  const { videos, last28, avatar: _, ...account } = await s.tiktokDashboard()
-  return { ...account, posts_from_last_28_days: last28, recent: videos.slice(0, 20).map(briefTikTok) }
+tool('my_tiktok', 'My TikTok', `Shows the user’s own TikTok: followers, total likes, how followers, likes and views grew over the last 7 and 28 days (from the days Swellmark checked), and recent public videos with views, likes, comments and shares. TikTok gives no watch time or traffic sources. ${TIKTOK_REAL}`, {}, false, async () => {
+  const { videos, last28, avatar: _, days, ...account } = await s.tiktokDashboard()
+  const grew = (n: number) => ({ followers: growth(days, 'followers', n).change, likes: growth(days, 'likes', n).change, views: growth(days, 'views', n).change })
+  return { ...account, growth: { last_7_days: grew(7), last_28_days: grew(28), days: days.slice(-28) }, posts_from_last_28_days: last28, recent: videos.slice(0, 20).map(briefTikTok) }
 })
 tool('audit_tiktok', 'Audit my TikTok', `Checks the user’s own TikTok: posting rhythm, breakouts, view trend, captions and hashtags, with a next step for each. The checks are Swellmark’s own rules of thumb. ${TIKTOK_REAL}`, {}, false, () => s.tiktokAuditOf())
 tool('best_time_to_post_tiktok', 'Best time to post on TikTok', `Compares the user’s own past TikToks by weekday and 4-hour block (0 = midnight to 4 am). ${TIKTOK_REAL}`, {}, false, async () => {

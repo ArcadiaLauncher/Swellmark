@@ -7,6 +7,7 @@ import { coach, coachInput, critique, helper, helperInput } from './ai.ts'
 import { checkPost, listPosts, postAccounts, sendPostPiece, startPost } from './buffer.ts'
 import { AppError, config, ROOT } from './config.ts'
 import { demoAvatar, demoSource, demoThumb } from './demo.ts'
+import { answering, freshAnswer, PRESSED } from './fresh.ts'
 import { disconnect, finishSignIn, signInUrl } from './google.ts'
 import { saveKeys } from './keys.ts'
 import { qwenState } from './qwen.ts'
@@ -29,7 +30,10 @@ app.use('*', async (c, next) => {
     const extension = p.startsWith('/api/ext/') && c.req.header('x-swellmark-extension') === '1' && (!origin || /^(chrome|moz)-extension:\/\//.test(origin))
     if (p.startsWith('/api/ext/') ? !extension : !own) return c.json({ error: { code: 'forbidden', message: 'Not allowed from there.' } }, 403)
   }
-  await next()
+  const fresh = freshAnswer(c.req.header('x-refresh') === '1' ? PRESSED : undefined)
+  await answering(fresh, next)
+  if (fresh.oldest !== null) c.header('X-Data-At', String(fresh.oldest))
+  if (fresh.problem) c.header('X-Data-Problem', encodeURIComponent(fresh.problem))
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'same-origin')
   c.header('X-Frame-Options', 'DENY')
@@ -89,7 +93,7 @@ app.post('/api/ai/coach', async (c) => {
   }), 200, { 'Content-Type': 'text/plain; charset=utf-8' })
 })
 
-// --- Posting to YouTube and TikTok, through Buffer ---
+// --- Posting to YouTube, and to TikTok through Buffer ---
 const site = z.enum(['youtube', 'tiktok'])
 app.get('/api/post-accounts', async (c) => c.json(await postAccounts(site.parse(q(c, 'site')), q(c, 'fresh') === '1')))
 app.get('/api/posts', (c) => c.json(listPosts(site.parse(q(c, 'site')))))

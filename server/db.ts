@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 import { config } from './config.ts'
+import { maxAge, noteAge, noteProblem } from './fresh.ts'
 
 // Sample and real data live in separate files so they can never mix.
 export const db = new DatabaseSync(path.join(config.dataDir, config.demo ? 'sample.db' : 'live.db'))
@@ -26,12 +27,28 @@ export function prune(now = Date.now()) {
 prune()
 setInterval(prune, 6 * 3_600_000).unref()
 
-export async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+const loading = new Map<string, Promise<unknown>>()
+/** Keeps an answer for `ttlMs`. A refresh may ask for a newer one, but never within `atLeastMs`, for answers that are scarce or change slowly. */
+export async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>, atLeastMs = 0): Promise<T> {
   const row = db.prepare('SELECT value, at FROM cache WHERE key = ?').get(key) as { value: string; at: number } | undefined
-  if (row && Date.now() - row.at < ttlMs) return JSON.parse(row.value)
-  const value = await load()
-  db.prepare('INSERT OR REPLACE INTO cache VALUES (?, ?, ?)').run(key, JSON.stringify(value), Date.now())
-  return value
+  const age = row ? Date.now() - row.at : Infinity
+  // Only answers a refresh can renew count towards "Updated".
+  const kept = () => { if (!atLeastMs) noteAge(row!.at); return JSON.parse(row!.value) as T }
+  if (age < Math.max(atLeastMs, Math.min(ttlMs, maxAge()))) return kept()
+  let job = loading.get(key) as Promise<T> | undefined
+  if (!job) {
+    job = load().then((value) => { db.prepare('INSERT OR REPLACE INTO cache VALUES (?, ?, ?)').run(key, JSON.stringify(value), Date.now()); return value }).finally(() => loading.delete(key))
+    loading.set(key, job)
+  }
+  try {
+    const value = await job
+    if (!atLeastMs) noteAge(Date.now())
+    return structuredClone(value)
+  } catch (e) {
+    if (age >= ttlMs) throw e
+    noteProblem(e) // still within its normal time, so it is good enough to show
+    return kept()
+  }
 }
 
 export const getSetting = (key: string) => (db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null
@@ -56,7 +73,7 @@ export function recentPerHour(id: string, views: number | null, now = Date.now()
 }
 
 // --- Daily limits -----------------------------------------------------------
-export const LIMITS = { search: 100, general: 10_000 }
+export const LIMITS = { search: 100, general: 10_000, upload: 100 }
 export type Bucket = keyof typeof LIMITS
 /** YouTube resets its limits at midnight Pacific time. */
 export const pacificDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(d)

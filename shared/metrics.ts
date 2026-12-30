@@ -1,6 +1,6 @@
 // Swellmark's own formulas. Pure functions, so every number on screen can be tested and explained.
 import type {
-  Audit, BestTime, Channel, Checklist, CheckItem, Finding, KeywordScores, PostTotals, RelatedTerm, TikTokVideo, TimeSlot, Video, VideoScores,
+  Audit, BestTime, Channel, Checklist, CheckItem, Finding, GrowthDay, KeywordScores, PostTotals, RelatedTerm, TikTokVideo, TimeSlot, Video, VideoScores,
 } from './types.ts'
 
 const HOUR = 3_600_000
@@ -315,9 +315,17 @@ export function postTotals(videos: TikTokVideo[], days = 28, now = Date.now()): 
   return { posts: vs.length, views: sum('views'), likes: sum('likes'), comments: sum('comments'), shares: sum('shares') }
 }
 
+/** One count over the last days, and how much it changed between the first and last note in that time. Days without a note are left out. */
+export function growth(days: GrowthDay[], what: 'followers' | 'likes' | 'views', last: number, now = Date.now()) {
+  const points = days.flatMap((d) => { const value = d[what]; return value === null || now - Date.parse(`${d.date}T12:00:00`) > (last + 0.5) * DAY ? [] : [{ date: d.date, value }] })
+  return { points, change: points.length > 1 ? points.at(-1)!.value - points[0].value : null }
+}
+
 // --- TikTok and voiceovers ---
 export const POST_PIECE = 10 * 1024 * 1024
-/** The next piece of a video to send to Buffer. */
+/** The next piece of a video to send. YouTube needs every piece but the last to be a multiple of 256 KB, which POST_PIECE is. */
+/** TikTok can refuse a post as spam, and sending it the same way again tends to fail too. */
+export const blockedAsSpam = (r: { site: string; status: string; error: string | null }) => r.site === 'tiktok' && r.status === 'failed' && /\bspam\b/i.test(r.error ?? '')
 export const nextPiece = (r: { received: number; size: number }): [number, number] => [r.received, Math.min(r.received + POST_PIECE, r.size)]
 /** Leaves only the words to be spoken: drops headings, [stage directions], timestamps, speaker labels and formatting. */
 export const spokenWords = (script: string) => script

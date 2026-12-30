@@ -10,7 +10,7 @@ import { format } from 'node:util'
 import { app as server } from '../server/app.ts'
 import { config, ENV_FILE, forgetEnvFile, HOME, ROOT } from '../server/config.ts'
 import { signInUrl } from '../server/google.ts'
-import { tiktokSignInUrl } from '../server/tiktok.ts'
+import { noteTikTokDaily, tiktokSignInUrl } from '../server/tiktok.ts'
 import { caught, startCatch, stopCatch } from './catch.ts'
 import { checkForUpdate, installAndReopen, startUpdates, update } from './update.ts'
 
@@ -144,6 +144,7 @@ else {
     // 127.0.0.1 keeps it off the network: only this computer can reach it.
     serve({ fetch: listen, port: config.port, hostname: '127.0.0.1', overrideGlobalObjects: false }).on('error', (e: Error) => { config.listening = false; console.error('The sign-in and extension listener could not start:', e.message) })
     createWindow()
+    noteTikTokDaily()
     startUpdates()
   })
 }

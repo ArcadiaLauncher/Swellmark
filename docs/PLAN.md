@@ -31,7 +31,7 @@ Needs: **K** = YouTube Data API key, **S** = Google sign-in (YouTube Analytics),
 | 12 | Ideas, titles, descriptions, tags, scripts | C | 2 |
 | 13 | Coach that knows your channel numbers | C | 2 |
 | 14 | Thumbnail checker and simple thumbnail maker | -, C for the critique | 2 |
-| 15 | Post to YouTube and TikTok through Buffer: details, schedule | Buffer key | 3 |
+| 15 | Post to YouTube directly and to TikTok through Buffer: details, schedule | S, Buffer key for TikTok | 3 |
 | 16 | Use it from the Claude app: research, audits, uploads | - | 3 |
 | 17 | Browser extension with the scorecard on YouTube pages | K A | 4 |
 | 18 | Export and delete your data | - | 1 |

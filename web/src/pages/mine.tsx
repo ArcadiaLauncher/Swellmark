@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Check, Clock, Lightbulb, TrendingDown, TrendingUp, Wrench, X } from 'lucide-react'
-import { halfChange, nextSlot } from '../../../shared/metrics.ts'
-import type { Analytics, Audit as AuditData, BestTime, Channel, PostTotals, ScoredVideo, TikTokAccount } from '../../../shared/types.ts'
+import { growth, halfChange, nextSlot } from '../../../shared/metrics.ts'
+import type { Analytics, Audit as AuditData, BestTime, Channel, GrowthDay, PostTotals, ScoredVideo, TikTokAccount } from '../../../shared/types.ts'
 import { askCoach } from '../ai.tsx'
 import { Bars, Heatmap, LineChart, MarkChart, slotName } from '../charts.tsx'
 import { planLike } from '../draft.ts'
@@ -43,13 +43,11 @@ export function Overview() { return <BySite title="Overview">{(site) => (site ==
 
 function TikTokOverview() {
   const { status } = useStatus()
-  const { data, error, reload } = useApi<TikTokAccount & { last28: PostTotals }>('/api/tiktok/me')
+  const { data, error, reload } = useApi<TikTokAccount & { last28: PostTotals }>('/api/tiktok/me', true)
   if (error) return <Page title="Overview"><Problem error={error} retry={reload} /></Page>
   if (!data) return <Page title="Overview"><Loading rows={6} /></Page>
   const { followers, last28: t, days } = data
   const goal = followers === null ? undefined : GOALS.find((g) => g > followers)
-  const change = days.length > 1 ? days.at(-1)!.followers - days[0].followers : null
-  const since = days[0] && new Date(`${days[0].date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   return <>
     <header className="hero">
       <div className="hero-head">{data.avatar && <img src={data.avatar} alt="" width={64} height={64} onError={(e) => { e.currentTarget.hidden = true }} />}
@@ -57,14 +55,12 @@ function TikTokOverview() {
         <div className="actions"><Link className="button" to="/tiktok">Find ideas</Link><Link className="button primary" to="/tiktok/post">Post a video</Link></div></div>
       {status.scores && <MarkChart videos={data.videos} />}
     </header>
+    <TikTokGrowth days={days} videoCount={data.videoCount} />
     <div className="split wide-left">
       <Section title="Posts from the last 28 days">
         {t.posts ? <><dl className="stats five"><div><dt>Posts</dt><dd>{n(t.posts)}</dd></div><div><dt>Views</dt><dd>{n(t.views)}</dd></div><div><dt>Likes</dt><dd>{n(t.likes)}</dd></div><div><dt>Comments</dt><dd>{n(t.comments)}</dd></div><div><dt>Shares</dt><dd>{n(t.shares)}</dd></div></dl>
           <p className="meta">What those posts have so far. TikTok does not give apps views per day, watch time or where viewers came from. Those are in <a href="https://www.tiktok.com/tiktokstudio/analytics" target="_blank" rel="noreferrer">TikTok Studio</a>.</p></>
           : <Empty action={<Link className="button" to="/tiktok/post">Post a video</Link>}>No public posts in the last 28 days.</Empty>}
-        <h3>Followers</h3>
-        {days.length > 1 ? <><p>{change === 0 ? 'No change' : `${change! > 0 ? 'Up' : 'Down'} ${full(Math.abs(change!))}`} since {since}.</p><LineChart label="Followers" points={days.map((d) => ({ date: d.date, value: d.followers }))} /></>
-          : <p className="meta">Swellmark notes your followers each day you use it. The chart starts on the second day.</p>}
       </Section>
       <DoNext site="tiktok" />
     </div>
@@ -72,10 +68,26 @@ function TikTokOverview() {
   </>
 }
 
+const RANGES: [string, string][] = [['7', '7 days'], ['28', '28 days'], ['90', '90 days'], ['365', 'Year']]
+/** Totals from the days Swellmark noted them, because TikTok gives apps no history. */
+function TikTokGrowth({ days, videoCount }: { days: GrowthDay[]; videoCount: number | null }) {
+  const [what, setWhat] = useState<'followers' | 'views' | 'likes'>('followers')
+  const [range, setRange] = useState('28')
+  const of = (k: typeof what) => growth(days, k, Number(range))
+  const now = of(what), label = { followers: 'Followers', views: 'Views', likes: 'Likes' }
+  return <Section title="Growth" aside={<Tabs label="Time range" value={range} options={RANGES} onChange={setRange} />}>
+    <div className="tiles" role="group" aria-label="Show on the chart">{(['followers', 'views', 'likes'] as const).map((k) => { const g = of(k), c = g.change; return <button key={k} aria-pressed={what === k} onClick={() => setWhat(k)}><span>{label[k]}</span><b>{c === null ? n(g.points.at(-1)?.value ?? null) : `${c < 0 ? '-' : '+'}${n(Math.abs(c))}`}</b>
+      <small className={c === null || c === 0 ? '' : c > 0 ? 'up' : 'down'}>{c === null ? 'so far' : c === 0 ? 'No change' : <>{c > 0 ? <TrendingUp aria-hidden /> : <TrendingDown aria-hidden />}{full(g.points.at(-1)!.value)} now</>}</small></button> })}</div>
+    {now.points.length > 1 ? <LineChart key={what + range} fit label={`Total ${what}`} points={now.points} />
+      : <p className="notice slim">TikTok gives apps no past numbers, so Swellmark notes yours each day it is open. The line starts on the second day.</p>}
+    <p className="meta">Noted on {now.points.length} {now.points.length === 1 ? 'day' : 'days'} in this time.{what === 'views' && ` These are all views on your ${(videoCount ?? 0) > 100 ? 'newest 100 ' : ''}public videos, so deleting or hiding a video lowers them.`}</p>
+  </Section>
+}
+
 function YouTubeOverview() {
   const { status } = useStatus()
-  const { data, error, reload } = useApi<{ channel: Channel; uploads: ScoredVideo[]; analytics: Analytics | null; analyticsNote: string }>('/api/dashboard')
-  const alerts = useApi<(ScoredVideo & { seen: boolean })[]>('/api/alerts')
+  const { data, error, reload } = useApi<{ channel: Channel; uploads: ScoredVideo[]; analytics: Analytics | null; analyticsNote: string }>('/api/dashboard', true)
+  const alerts = useApi<(ScoredVideo & { seen: boolean })[]>('/api/alerts', 'aside')
   const [metric, setMetric] = useState<Metric>('views')
   const clear = useAction(async () => { await api('/api/alerts/seen', { json: { ids: alerts.data!.map((a) => a.id) } }); alerts.reload() })
   if (error?.code === 'no_my_channel') return <Page title="Overview"><PickMine onDone={reload} /></Page>
@@ -99,7 +111,7 @@ function YouTubeOverview() {
       <Section title="Last 28 days">
         {a ? <><div className="tiles" role="group" aria-label="Show on the chart">{tiles.map(([m, label, value]) => <button key={m} aria-pressed={metric === m} onClick={() => setMetric(m)}><span>{label}</span><b>{value}</b>{status.scores && <Change of={series[m]} />}</button>)}</div>
           <LineChart label={metric === 'views' ? 'Views' : metric === 'minutes' ? 'Minutes watched' : 'Net new subscribers'} points={a.days.map((d, i) => ({ date: d.date, value: Math.max(0, series[metric][i]) }))} />
-          <p className="meta">People watched {pct(a.avgViewPct)} of each video on average, {clock(a.avgViewSec)}.{status.scores && ' Changes compare the last 14 days with the 14 before.'}</p></>
+          <p className="meta">People watched {pct(a.avgViewPct)} of each video on average, {clock(a.avgViewSec)}. Today is not included, because YouTube reports these a day or more late.{status.scores && ' Changes compare the last 14 days with the 14 before.'}</p></>
           : <Empty action={!status.google.connected && <Link className="button" to="/settings">Connect YouTube</Link>}>{data.analyticsNote}</Empty>}
       </Section>
       <DoNext site="youtube" standout={fresh[0]} />
@@ -121,8 +133,8 @@ function Change({ of }: { of: number[] }) {
 /** The three most useful things to do now, each one press away. */
 function DoNext({ site, standout }: { site: Site; standout?: ScoredVideo }) {
   const { status } = useStatus()
-  const audit = useApi<{ audit: AuditData }>(status.scores ? `${apiBase(site)}/audit` : null)
-  const timing = useApi<{ timing: BestTime }>(status.scores ? `${apiBase(site)}/timing?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : null)
+  const audit = useApi<{ audit: AuditData }>(status.scores ? `${apiBase(site)}/audit` : null, true)
+  const timing = useApi<{ timing: BestTime }>(status.scores ? `${apiBase(site)}/timing?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : null, true)
   const fix = audit.data?.audit.findings.find((f) => !f.ok), slot = timing.data?.timing.best[0]
   return <Section title="Do next"><ol className="next-list">
     {standout && <li><Lightbulb aria-hidden /><div><strong>Try an idea that is working</strong><p>“{standout.title}” got {times(standout.scores!.multiple!)} the usual for {standout.channelTitle}.</p><button className="button small" onClick={() => planLike(standout)}>Plan my version</button></div></li>}
@@ -136,7 +148,7 @@ export const fixQuestion = (f: { title: string; evidence: string }, site: Site =
 export function Audit() { return <BySite title="Audit">{(site) => <AuditOf key={site} site={site} />}</BySite> }
 function AuditOf({ site }: { site: Site }) {
   const tt = site === 'tiktok'
-  const { data, error, reload } = useApi<{ channel: Pick<Channel, 'title'>; audit: AuditData }>(`${apiBase(site)}/audit`)
+  const { data, error, reload } = useApi<{ channel: Pick<Channel, 'title'>; audit: AuditData }>(`${apiBase(site)}/audit`, true)
   if (error?.code === 'no_my_channel') return <Page title="Audit"><PickMine onDone={reload} /></Page>
   if (error) return <Page title="Audit"><Problem error={error} retry={reload} /></Page>
   if (!data) return <Page title="Audit"><Loading rows={7} /></Page>
@@ -156,7 +168,7 @@ export function Timing() { return <BySite title="Best time to post">{(site) => <
 function TimingOf({ site }: { site: Site }) {
   const tt = site === 'tiktok'
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const { data, error, reload } = useApi<{ channel: Pick<Channel, 'title'>; timing: BestTime }>(`${apiBase(site)}/timing?tz=${encodeURIComponent(zone)}`)
+  const { data, error, reload } = useApi<{ channel: Pick<Channel, 'title'>; timing: BestTime }>(`${apiBase(site)}/timing?tz=${encodeURIComponent(zone)}`, true)
   if (error?.code === 'no_my_channel') return <Page title="Best time to post"><PickMine onDone={reload} /></Page>
   if (error) return <Page title="Best time to post"><Problem error={error} retry={reload} /></Page>
   if (!data) return <Page title="Best time to post"><Loading /></Page>

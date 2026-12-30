@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { audit, bestTime, postTotals, tiktokAudit, checklist, freshCount, halfChange, localSlot, nextSlot, median, relatedTerms, scoreKeyword, scoreVideo, tagChars } from '../shared/metrics.ts'
+import { audit, blockedAsSpam, bestTime, growth, postTotals, tiktokAudit, checklist, freshCount, halfChange, localSlot, nextSlot, median, relatedTerms, scoreKeyword, scoreVideo, tagChars } from '../shared/metrics.ts'
 import type { Channel, TikTokVideo, Video } from '../shared/types.ts'
 
 const NOW = Date.parse('2026-12-20T12:00:00Z')
@@ -77,6 +77,13 @@ test('post totals count only recent posts and skip hidden numbers', () => {
   const v = (d: number, views: number | null): TikTokVideo => ({ ...vid(`p${d}`, d, views), scores: null, url: '', shares: 2 })
   assert.deepEqual(postTotals([v(1, 10), v(27, null), v(29, 500)], 28, NOW), { posts: 2, views: 10, likes: 80, comments: 20, shares: 4 })
 })
+test('TikTok growth compares the first and last note in the time range', () => {
+  const d = (date: string, followers: number, likes: number | null = null) => ({ date, followers, likes, views: null })
+  const days = [d('2026-10-01', 50), d('2026-11-22', 80), d('2026-12-13', 100, 10), d('2026-12-20', 130, 8)]
+  assert.equal(growth(days, 'followers', 28, NOW).change, 50); assert.equal(growth(days, 'followers', 7, NOW).change, 30)
+  assert.equal(growth(days, 'followers', 365, NOW).points.length, 4); assert.equal(growth(days, 'likes', 365, NOW).change, -2)
+  assert.deepEqual(growth(days, 'views', 365, NOW), { points: [], change: null }); assert.equal(growth(days.slice(3), 'followers', 28, NOW).change, null)
+})
 test('an audit to-do says what to do', () => {
   const ch: Channel = { id: 'c', title: 'C', handle: '', description: '', thumb: '', subs: 1, views: 1, videoCount: 1, createdAt: '', uploads: '' }
   const titles = (a: ReturnType<typeof audit>) => a.findings.find((f) => f.id === 'about')!.title
@@ -95,4 +102,13 @@ test('change between two halves', () => {
 })
 test('fresh videos are counted in the top 20 only', () => {
   assert.equal(freshCount([vid('a', 10, 1), vid('b', 400, 1), ...Array.from({ length: 30 }, (_, i) => vid(`${i}`, 5, 1))], NOW), 19)
+})
+
+test('only a TikTok refused as spam gets the post-by-hand help', () => {
+  const r = { site: 'tiktok', status: 'failed', error: 'TikTok did not take it: TikTok flagged this post as potential spam and blocked it from publishing.' }
+  assert.equal(blockedAsSpam(r), true)
+  assert.equal(blockedAsSpam({ ...r, error: 'TikTok did not take it: Bad video' }), false)
+  assert.equal(blockedAsSpam({ ...r, site: 'youtube' }), false)
+  assert.equal(blockedAsSpam({ ...r, status: 'publishing' }), false)
+  assert.equal(blockedAsSpam({ ...r, error: null }), false)
 })

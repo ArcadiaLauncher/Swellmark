@@ -29,22 +29,29 @@ export function MarkChart({ videos, compact = false }: { videos: ScoredVideo[]; 
   </figure>
 }
 
-export function LineChart({ points, label, format = full }: { points: { date: string; value: number }[]; label: string; format?: (x: number) => string }) {
+/** Starts at zero. With fit, the scale starts near the lowest value and is written beside the lines, so slow growth of a large total can be seen. */
+export function LineChart({ points, label, format = full, fit = false }: { points: { date: string; value: number }[]; label: string; format?: (x: number) => string; fit?: boolean }) {
   const [at, setAt] = useState<number | null>(null)
   if (points.length < 2) return <p className="meta">Not enough days yet.</p>
-  const max = Math.max(1, ...points.map((p) => p.value)) * 1.08
-  const x = (i: number) => (i / (points.length - 1)) * 100
-  const y = (v: number) => 100 - (v / max) * 100
+  const values = points.map((p) => p.value), high = Math.max(...values), low = Math.min(...values), room = Math.max(2, (high - low) * 0.15)
+  const min = fit ? Math.max(0, Math.floor(low - room)) : 0
+  const max = fit ? Math.ceil(high + room) : Math.max(1, high) * 1.08
+  // Placed by date, so days without a number leave a gap in time.
+  const time = points.map((p) => Date.parse(`${p.date}T12:00:00`)), span = time.at(-1)! - time[0]
+  const x = (i: number) => ((time[i] - time[0]) / span) * 100
+  const y = (v: number) => 100 - ((v - min) / (max - min)) * 100
+  const nearest = (share: number) => time.reduce((best, t, k) => (Math.abs(t - time[0] - share * span) < Math.abs(time[best] - time[0] - share * span) ? k : best), 0)
   const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-  const i = at ?? points.length - 1
+  const i = Math.min(at ?? points.length - 1, points.length - 1)
   return <figure className="line-chart">
     <figcaption><strong>{format(points[i].value)}</strong> <span>{label.toLowerCase()} on {day(points[i].date)}</span></figcaption>
-    <div className="line-plot" onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(Math.min(points.length - 1, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * (points.length - 1))))) }} onPointerLeave={() => setAt(null)}>
+    <div className="line-plot" onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(nearest((e.clientX - r.left) / r.width)) }} onPointerLeave={() => setAt(null)}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${label} per day, ${day(points[0].date)} to ${day(points.at(-1)!.date)}`}>
         {[25, 50, 75].map((g) => <line key={g} x1="0" x2="100" y1={g} y2={g} className="grid" />)}
-        <path d={`M0 100L${points.map((p, k) => `${x(k)} ${y(p.value)}`).join('L')}L100 100Z`} className="area" />
+        {!fit && <path d={`M0 100L${points.map((p, k) => `${x(k)} ${y(p.value)}`).join('L')}L100 100Z`} className="area" />}
         <path d={`M${points.map((p, k) => `${x(k)} ${y(p.value)}`).join('L')}`} className="line" />
       </svg>
+      {fit && [max, min].map((v, k) => <span key={k} className="scale" style={k ? { bottom: 0 } : { top: 0 }}>{format(v)}</span>)}
       <i className="dot" style={{ left: `${x(i)}%`, top: `${y(points[i].value)}%` }} />
     </div>
     <div className="axis"><span>{day(points[0].date)}</span><span>{day(points.at(-1)!.date)}</span></div>

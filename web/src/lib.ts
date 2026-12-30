@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 
 // --- Requests ---
 export class ApiError extends Error { constructor(public code: string, message: string) { super(message) } }
-export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+type Init = RequestInit & { json?: unknown }
+export const api = async <T,>(path: string, init: Init = {}): Promise<T> => (await request<T>(path, init)).data
+async function request<T>(path: string, init: Init): Promise<{ data: T; at: number; problem: string | null }> {
   const { json, ...rest } = init
   let res: Response
   try {
@@ -13,21 +15,59 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   }
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(data?.error?.code ?? 'server', data?.error?.message ?? 'Something went wrong.')
-  return data as T
+  const problem = res.headers.get('X-Data-Problem')
+  return { data: data as T, at: Number(res.headers.get('X-Data-At')) || Date.now(), problem: problem && decodeURIComponent(problem) }
 }
-export function useApi<T>(path: string | null) {
+
+// --- Refreshing ---
+interface Live { at: number | null; aside: boolean; refresh: (pressed: boolean) => Promise<void> }
+export const REFRESH_EVERY = 5 * 60_000
+const live = new Set<Live>(), watchers = new Set<() => void>()
+let shown: { at: number | null; busy: boolean; problem: string | null } = { at: null, busy: false, problem: null }
+function show(change: Partial<typeof shown> = {}) {
+  const ats = [...live].flatMap((l) => (l.aside ? [] : l.at ?? []))
+  shown = { ...shown, ...change, at: ats.length ? Math.min(...ats) : null }
+  watchers.forEach((f) => f())
+}
+/** Loads the numbers on the open page again without clearing them. `at` is how old the oldest one is. */
+export const useFreshness = () => useSyncExternalStore((f) => { watchers.add(f); return () => { watchers.delete(f) } }, () => shown)
+export async function refresh(pressed: boolean) {
+  if (shown.busy || !live.size) return
+  show({ busy: true, problem: null })
+  const failed = (await Promise.allSettled([...live].map((l) => l.refresh(pressed)))).find((r) => r.status === 'rejected')
+  // Nobody asked for the automatic ones, so they fail quietly. "Updated" still shows the age.
+  show({ busy: false, problem: pressed && failed ? (failed.reason as Error).message : null })
+}
+
+/** `isLive` is for numbers that change: they reload while the page is open, and by the Refresh button. 'aside' ones do too, but their age is not the page's age. */
+export function useApi<T>(path: string | null, isLive: boolean | 'aside' = false) {
   const [state, set] = useState<{ path: string | null; data?: T; error?: ApiError; loading: boolean }>({ path, loading: path !== null })
   const [tick, setTick] = useState(0)
+  const turn = useRef(0) // only the newest answer is shown
   useEffect(() => {
+    const mine = ++turn.current
     if (path === null) { set({ path, loading: false }); return }
     const stop = new AbortController()
     set((s) => ({ path, data: s.path === path ? s.data : undefined, loading: true }))
-    api<T>(path, { signal: stop.signal }).then(
-      (data) => set({ path, data, loading: false }),
+    const entry: Live = {
+      at: null, aside: isLive === 'aside',
+      async refresh(pressed) {
+        if (entry.at === null) return // still loading, or it failed and shows its own Try again
+        const now = ++turn.current
+        const r = await request<T>(path, { signal: stop.signal, headers: pressed ? { 'X-Refresh': '1' } : {} }).catch((e) => { if (stop.signal.aborted) return null; throw e })
+        if (!r || now !== turn.current) return
+        entry.at = r.at
+        set({ path, data: r.data, loading: false })
+        if (r.problem) throw new ApiError('old', r.problem)
+      },
+    }
+    request<T>(path, { signal: stop.signal }).then(
+      (r) => { if (mine !== turn.current) return; entry.at = r.at; set({ path, data: r.data, loading: false }); if (isLive) show() },
       (error) => { if (!stop.signal.aborted) set({ path, error, loading: false }) },
     )
-    return () => stop.abort()
-  }, [path, tick])
+    if (isLive) { live.add(entry); show({ problem: null }) }
+    return () => { stop.abort(); if (live.delete(entry)) show() }
+  }, [path, tick, isLive])
   const reload = useCallback(() => setTick((t) => t + 1), [])
   return { ...(state.path === path ? state : { data: undefined, error: undefined, loading: path !== null }), reload }
 }
@@ -66,6 +106,10 @@ export function ago(iso: string) {
   if (h < 1) return 'under an hour ago'
   const [v, u] = h < 48 ? [h, 'hour'] : h < 24 * 60 ? [h / 24, 'day'] : h < 24 * 730 ? [h / 730, 'month'] : [h / 8766, 'year']
   return `${Math.floor(v)} ${u}${Math.floor(v) === 1 ? '' : 's'} ago`
+}
+export function since(at: number) {
+  const m = Math.floor((Date.now() - at) / 60_000)
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : ago(new Date(at).toISOString())
 }
 export const clock = (s: number) => { const p = (x: number) => String(x).padStart(2, '0'); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = Math.round(s % 60); return h ? `${h}:${p(m)}:${p(r)}` : `${m}:${p(r)}` }
 export const bytes = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`)

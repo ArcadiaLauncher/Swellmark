@@ -13,7 +13,7 @@ const verdict = (s: number) => (s >= 65 ? 'Worth a video' : s >= 45 ? 'Possible 
 export function Keywords({ q }: { q: string }) {
   const [text, setText] = useState(q)
   useEffect(() => setText(q), [q])
-  const { data, error, loading, reload } = useApi<KeywordReport>(q ? `/api/keyword?q=${encodeURIComponent(q)}` : null)
+  const { data, error, loading, reload } = useApi<KeywordReport>(q ? `/api/keyword?q=${encodeURIComponent(q)}` : null, true)
   const saved = useApi<string[]>('/api/keywords')
   const save = useAction(async (on: boolean) => {
     if (on) await api('/api/keywords', { json: { q } })
@@ -73,7 +73,7 @@ export function VideoPage({ id }: { id: string }) {
   const [kw, setKw] = useState('')
   const [asked, setAsked] = useState('')
   const scoresOn = useStatus().status.scores
-  const { data, error, reload } = useApi<VideoReply>(`/api/video?id=${encodeURIComponent(id)}&keyword=${encodeURIComponent(asked)}`)
+  const { data, error, reload } = useApi<VideoReply>(`/api/video?id=${encodeURIComponent(id)}&keyword=${encodeURIComponent(asked)}`, true)
   const track = useAction(async () => { await api('/api/tracked', { json: { ref: data!.video.channelId } }); reload() })
   if (error) return <Page title="Video scorecard"><Problem error={error} retry={reload} /></Page>
   if (!data) return <Page title="Video scorecard"><Loading /></Page>
@@ -106,7 +106,7 @@ const RANGES: ['14' | '30' | '90' | '365', string][] = [['14', '2 weeks'], ['30'
 export function Standouts() {
   const [days, setDays] = useState<(typeof RANGES)[number][0]>('90')
   const [kind, setKind] = useState<'all' | 'long' | 'short'>('all')
-  const { data, error, reload } = useApi<ScoredVideo[]>(`/api/standouts?days=${days}`)
+  const { data, error, reload } = useApi<ScoredVideo[]>(`/api/standouts?days=${days}`, true)
   const [sort, setSort] = useState<'mark' | 'new' | 'views'>('mark')
   const list = data?.filter((v) => kind === 'all' || v.isShort === (kind === 'short')).sort((a, b) => sort === 'new' ? b.publishedAt.localeCompare(a.publishedAt) : sort === 'views' ? (b.views ?? 0) - (a.views ?? 0) : (b.scores?.multiple ?? 0) - (a.scores?.multiple ?? 0))
   return <Page title="Standouts" lead="Videos from channels you track that got at least twice that channel’s usual views. The idea did the work, not the channel’s size." actions={<Link className="button" to="/channels">Choose channels</Link>}>
@@ -124,7 +124,7 @@ export function Trending() {
   const [cat, setCat] = useState<'20' | '10' | '1'>('20')
   const [region, setRegion] = useState(() => REGIONS.some(([k]) => k === navigator.language.slice(-2)) ? navigator.language.slice(-2) : 'US')
   const [kind, setKind] = useState<'all' | 'long' | 'short'>('all')
-  const { data, error, reload } = useApi<Video[]>(topic ? `/api/trending?topic=${encodeURIComponent(topic)}&days=${days}` : `/api/trending?category=${cat}&region=${region}`)
+  const { data, error, reload } = useApi<Video[]>(topic ? `/api/trending?topic=${encodeURIComponent(topic)}&days=${days}` : `/api/trending?category=${cat}&region=${region}`, true)
   const list = data?.filter((v) => kind === 'all' || v.isShort === (kind === 'short')) ?? []
   return <Page title="Trending" lead="The most viewed recent videos on any topic, or YouTube’s own popular charts.">
     <form className="row" onSubmit={(e) => { e.preventDefault(); setTopic(text.trim()) }}><input aria-label="Topic" value={text} onChange={(e) => setText(e.target.value)} placeholder="A topic, for example: cozy farm game" /><button className="button primary">Show</button></form>
@@ -135,7 +135,7 @@ export function Trending() {
 
 interface TrackedReply { channel: Ch; last30: number; usual: number | null; recent: ScoredVideo[] }
 export function Channels() {
-  const { data, error, reload } = useApi<TrackedReply[]>('/api/tracked')
+  const { data, error, reload } = useApi<TrackedReply[]>('/api/tracked', true)
   const [text, setText] = useState('')
   const [sort, setSort] = useState<'added' | 'subs' | 'busy' | 'usual'>('added')
   const rank = (t: TrackedReply) => (sort === 'subs' ? t.channel.subs : sort === 'busy' ? t.last30 : t.usual) ?? -1
@@ -157,7 +157,7 @@ export function Channels() {
 }
 
 export function Channel({ id }: { id: string }) {
-  const { data, error, reload } = useApi<{ channel: Ch; uploads: ScoredVideo[]; tracked: boolean }>(`/api/channel?ref=${encodeURIComponent(id)}`)
+  const { data, error, reload } = useApi<{ channel: Ch; uploads: ScoredVideo[]; tracked: boolean }>(`/api/channel?ref=${encodeURIComponent(id)}`, true)
   const [sort, setSort] = useState<'new' | 'views' | 'mark'>('new')
   const { status } = useStatus()
   const act = useAction(async () => { if (data!.tracked) await api(`/api/tracked?id=${encodeURIComponent(data!.channel.id)}`, { method: 'DELETE' }); else await api('/api/tracked', { json: { ref: data!.channel.id } }); reload() })

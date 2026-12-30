@@ -6,7 +6,7 @@ It is an original product. It is not made or endorsed by YouTube, TikTok or Voic
 
 ## Install it
 
-**[Download the newest version](https://github.com/ArcadiaLauncher/Swellmark/releases/latest)**: run the `Swellmark-Setup` file, then open **Swellmark** from the Start menu or desktop. There is nothing else to start. With no keys it shows **made-up sample data**, marked with a yellow bar. Posting is always real, and needs a Buffer key.
+**[Download the newest version](https://github.com/ArcadiaLauncher/Swellmark/releases/latest)**: run the `Swellmark-Setup` file, then open **Swellmark** from the Start menu or desktop. There is nothing else to start. With no keys it shows **made-up sample data**, marked with a yellow bar. Posting is always real.
 
 - Your keys, data and videos are in `C:\Users\<you>\Swellmark`. Updating or uninstalling the app leaves that folder alone.
 - It updates itself: it checks GitHub when it opens and every hour, and installs when you restart or close it.
@@ -55,13 +55,15 @@ There are two separate ways to use Claude.
 
 ### 4. Posting to YouTube and TikTok (free, optional)
 
-Swellmark posts through [Buffer](https://buffer.com). Its free plan covers 3 accounts. TikTok keeps posts from small apps private, and Buffer is a service it allows.
+**YouTube** needs only your Google sign-in from step 1, with every box ticked. Videos go straight to your channel, up to 100 a day, and YouTube publishes scheduled ones itself.
 
-1. Make a free Buffer account and connect your YouTube channel and TikTok there.
+**TikTok** goes through [Buffer](https://buffer.com), because TikTok keeps posts from personal apps private and Buffer is a service it allows. Buffer is free for up to 3 accounts and allows 15 TikToks a day.
+
+1. Make a free Buffer account and connect your TikTok there.
 2. Open [Buffer's API page](https://publish.buffer.com/settings/api) and create a key. If it asks, allow reading your account, and reading and writing posts and assets.
-3. Paste the key into **Settings > Posting** and press **Save**.
+3. Paste the key into **Settings > Posting to TikTok** and press **Save**.
 
-Videos can be up to 1 GB. YouTube posts can be scheduled. Add tags, a thumbnail and the paid promotion label in YouTube Studio, because Buffer cannot. Swellmark never adds an AI label: add it yourself when a video needs one. TikTok sounds cannot be added, so put any music in the video first.
+TikTok videos can be up to 1 GB. Add a YouTube thumbnail and the paid promotion label in YouTube Studio. Swellmark never adds an AI label: add it yourself when a video needs one. TikTok sounds cannot be added, so put any music in the video first.
 
 ### 5. Your TikTok numbers (free, optional)
 
@@ -102,7 +104,7 @@ Swellmark does not need to be open. To upload, put the video in the `videos` fol
 
 - Claude can post only from that folder (`UPLOAD_FOLDER`).
 - Its YouTube posts are **private** unless you ask for something else. TikTok posts are public right away. Avoid choosing "always allow" for `upload_video` and `post_tiktok`.
-- Keep Claude open until Buffer has the video.
+- Keep Claude open until the video is uploaded.
 
 ## Browser extension
 
@@ -136,6 +138,8 @@ Without scores you still get search results, related terms, view counts, tags, c
 ## For development
 
 `npm run check` checks types and `npm test` runs all tests. `npm run desktop` opens the app from the code. `npm start` still runs it in a browser at http://localhost:4310, with its own separate `.env.local`, `data` and `videos` in this folder.
+
+Before every release, run `npm run preview` and look at what changed at http://localhost:4330. It uses made-up data and cannot post. Then `npm run preview:app -- 0.11.0` (the version it will become) builds a preview installer in `release/preview`, and `scripts/install-preview.ps1` puts it on this computer only, with your real data. The real release replaces it by itself.
 
 To release: raise the version in `package.json`, `package-lock.json` and `server/mcp.ts`, give it a section in `CHANGELOG.md`, commit, then push a tag such as `v0.5.1`. GitHub tests it, builds the installer and publishes it. **Every installed copy then updates itself, so test first.**
 

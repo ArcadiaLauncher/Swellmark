@@ -1,10 +1,10 @@
 import '@fontsource-variable/schibsted-grotesk'
 import './styles.css'
-import { AudioWaveform, BadgeCheck, Clock, Compass, Flame, Gauge, Image, MessageCircle, Menu, Mic, Music2, PenLine, Search, Send, Settings as Cog, Upload, Users, X, type LucideIcon } from 'lucide-react'
+import { AudioWaveform, BadgeCheck, Clock, Compass, Flame, Gauge, Image, MessageCircle, Menu, Mic, Music2, PenLine, RefreshCw, Search, Send, Settings as Cog, Upload, Users, X, type LucideIcon } from 'lucide-react'
 import { Component, StrictMode, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Status } from '../../shared/types.ts'
-import { go, useApi, useUrl } from './lib.ts'
+import { go, refresh, REFRESH_EVERY, since, useApi, useFreshness, useUrl } from './lib.ts'
 import { Link, Loading, Page, Problem, StatusContext } from './ui.tsx'
 import { UpdateBar } from './update.tsx'
 import { Audit, Overview, Timing } from './pages/mine.tsx'
@@ -44,6 +44,25 @@ function Finder() {
     setText('')
   }
   return <form className="finder" role="search" onSubmit={submit}><Search aria-hidden /><input ref={box} value={text} onChange={(e) => setText(e.target.value)} aria-label="Search a keyword, video link or @channel" placeholder="Keyword, video link or @channel" enterKeyHint="search" /><kbd aria-hidden>Ctrl K</kbd><button className="button primary small">Go</button></form>
+}
+
+/** Says how old the numbers on this page are, and gets new ones: by itself while Swellmark is on screen, or when pressed. */
+function Refresh() {
+  const { at, busy } = useFreshness()
+  const [, tick] = useState(0)
+  useEffect(() => {
+    let last = Date.now()
+    const look = () => { if (document.hidden) return; tick((n) => n + 1); if (Date.now() - last >= REFRESH_EVERY) { last = Date.now(); void refresh(false) } }
+    const timer = setInterval(look, 20_000)
+    document.addEventListener('visibilitychange', look)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look) }
+  }, [])
+  if (at === null) return null
+  return <button className="refresh" aria-label={`Refresh. Updated ${since(at)}`} disabled={busy} onClick={() => refresh(true)} title="Get new numbers. They also refresh every 5 minutes while Swellmark is open on screen."><RefreshCw aria-hidden className={busy ? 'turning' : ''} /><span><b>Refresh</b><small>{busy ? 'Getting new numbers' : `Updated ${since(at)}`}</small></span></button>
+}
+function RefreshProblem() {
+  const { problem } = useFreshness()
+  return problem ? <p className="refresh-problem" role="alert">These are still the earlier numbers. {problem}</p> : null
 }
 
 class Guard extends Component<{ children: ReactNode; at: string }, { broken: boolean; at: string }> {
@@ -90,7 +109,8 @@ function App() {
     <a className="skip" href="#main">Skip to content</a>
     <aside className="side">{logo}<nav aria-label="Main"><NavLinks path={url.pathname} /></nav></aside>
     <div className="body">
-      <div className="top"><span className="top-logo">{logo}</span><Finder /></div>
+      <div className="top"><span className="top-logo">{logo}</span><Finder /><Refresh /></div>
+      <RefreshProblem />
       {status?.desktop && <UpdateBar />}
       {status?.demo && <p className="sample-bar"><b>Sample data.</b> These {status.tiktok.stats && 'YouTube '}channels, videos and numbers are made up. <Link to="/settings">Connect YouTube</Link></p>}
       <main id="main" tabIndex={-1}>

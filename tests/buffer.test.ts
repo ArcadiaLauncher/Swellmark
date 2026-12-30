@@ -1,4 +1,4 @@
-// Posting to YouTube and TikTok through Buffer, against a stand-in for Buffer.
+// Posting to TikTok through Buffer, against a stand-in for Buffer.
 import assert from 'node:assert/strict'
 import { truncateSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -86,18 +86,14 @@ test('an unclear answer is never tried again, and a clear one is explained', asy
   answer = 'ok'; remote = { status: 'error', externalLink: null, error: { message: 'Bad video' } }
   const r = await small(); assert.match((await get(`/api/posts/${r.id}`)).error, /TikTok did not take it: Bad video/)
 })
-test('YouTube gets its own details, a time, and no answer about AI', async () => {
-  channels = [TIKTOK, { ...TIKTOK, id: 'y1', displayName: 'My Channel', service: 'youtube' }]
-  assert.deepEqual((await get('/api/post-accounts?site=youtube&fresh=1')).map((a: any) => a.name), ['My Channel'])
-  const youtube = { title: ' The Balloon ', categoryId: '24', privacy: 'public', madeForKids: false, short: true, notify: false }
-  for (const bad of [{ youtube: undefined }, { youtube: { ...youtube, title: 'a<b' } }, { youtube: { ...youtube, madeForKids: undefined } }, { youtube: { ...youtube, short: undefined } }, { youtube, text: 'a<b' }, { youtube, text: 'é'.repeat(2501) }, { youtube, at: '2020-01-01T00:00:00Z' }, { youtube, at: 'soon' }]) assert.equal((await post({ site: 'youtube', ...bad })).status, 400, JSON.stringify(bad).slice(0, 90))
-  posts = []; const metadata = { youtube: { title: 'The Balloon', categoryId: '24', privacy: 'public', madeForKids: false, notifySubscribers: false, type: 'short' } }
-  assert.equal((await small({ site: 'youtube', youtube })).status, 'publishing')
-  assert.deepEqual(posts, [{ channelId: 'y1', text: 'Hi #roblox', schedulingType: 'automatic', mode: 'shareNow', needsApproval: false, assets: [{ video: { id: 'asset1' } }], metadata }])
+test('a TikTok can wait for its time, and YouTube never goes through Buffer', async () => {
   const at = new Date(Date.now() + 86_400_000).toISOString(); posts = []
-  const r = await small({ site: 'youtube', at, youtube: { ...youtube, short: false } })
-  assert.equal(r.at, at); assert.equal(posts[0].mode, 'customScheduled'); assert.equal(posts[0].dueAt, at); assert.equal(posts[0].metadata.youtube.type, 'regularVideo')
-  assert.ok((await get('/api/posts?site=youtube')).every((x: any) => x.site === 'youtube')); assert.ok((await get('/api/posts?site=tiktok')).every((x: any) => x.site === 'tiktok'))
+  const r = await small({ at }); assert.equal(r.at, at); assert.equal(posts[0].mode, 'customScheduled'); assert.equal(posts[0].dueAt, at)
+  channels = [TIKTOK, { ...TIKTOK, id: 'y1', service: 'youtube' }]
+  assert.deepEqual((await get('/api/post-accounts?site=tiktok&fresh=1')).map((a: any) => a.id), ['c1'])
+  posts = []; const y = await post({ site: 'youtube', youtube: { title: 'x', privacy: 'public', madeForKids: false } })
+  assert.equal(y.status, 401); assert.equal(posts.length, 0)
+  assert.ok((await get('/api/posts?site=tiktok')).every((x: any) => x.site === 'tiktok'))
 })
 test('a time that passes during the upload posts nothing', async (t) => {
   posts = []; const r = await (await post({ at: new Date(Date.now() + 600_000).toISOString() })).json() as any

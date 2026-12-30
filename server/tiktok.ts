@@ -4,8 +4,9 @@ import { createHash, randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { hashtagsIn, scoreVideo } from '../shared/metrics.ts'
-import type { SavedTikTok, TikTokAccount, TikTokVideo } from '../shared/types.ts'
+import type { GrowthDay, SavedTikTok, TikTokAccount, TikTokVideo } from '../shared/types.ts'
 import { AppError, config } from './config.ts'
+import { maxAge, noteAge, noteProblem, OWN } from './fresh.ts'
 
 // Its own file, because nothing here is sample data: it must survive the switch from sample to real YouTube data.
 const db = new DatabaseSync(path.join(config.dataDir, 'tiktok.db'))
@@ -16,6 +17,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS saved (id TEXT PRIMARY KEY, record TEXT NOT NULL, at INTEGER NOT NULL);
   DROP TABLE IF EXISTS drafts;
   CREATE TABLE IF NOT EXISTS mine (id INTEGER PRIMARY KEY CHECK (id = 1), owner TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS totals (owner TEXT NOT NULL, day TEXT NOT NULL, likes INTEGER, views INTEGER, PRIMARY KEY (owner, day));
   CREATE TABLE IF NOT EXISTS followers (owner TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (owner, day));
 `)
 
@@ -116,7 +118,7 @@ async function accessToken(): Promise<string> {
 export async function disconnectTikTok() {
   const t = tokens()
   keep(null)
-  account++; loading = null; db.exec('DELETE FROM mine; DELETE FROM followers')
+  account++; loading = null; db.exec('DELETE FROM mine; DELETE FROM followers; DELETE FROM totals')
   if (t && tiktokConfigured()) await oauth('revoke', { client_key: config.tiktokKey, client_secret: config.tiktokSecret, token: t.access }).catch(() => {})
 }
 
@@ -136,7 +138,6 @@ async function call<T>(where: string, token: string, body?: unknown): Promise<T>
 
 // --- The user's own account ---
 const STATS_OFF = 'TikTok has not shared your numbers yet. Add user.info.stats and video.list on the TikTok developer site, then sign in again in Settings.'
-const FRESH = 10 * 60_000
 interface RawVideo { id: string; title?: string; video_description?: string; create_time: number; cover_image_url?: string; share_url?: string; duration?: number; view_count?: number; like_count?: number; comment_count?: number; share_count?: number }
 interface RawUser { open_id: string; display_name?: string; avatar_url?: string; follower_count?: number; likes_count?: number; video_count?: number }
 const web = (u: string | undefined) => (u && /^https:\/\//.test(u) ? u : '')
@@ -172,22 +173,35 @@ async function fetchMine() {
   if (from !== account) throw new AppError('tiktok', 'Your TikTok sign-in changed while the numbers were loading. Try again.', 409)
   db.prepare('INSERT OR REPLACE INTO mine VALUES (1, ?, ?, ?)').run(user.open_id, JSON.stringify(mine), Date.now())
   if (mine.followers !== null) db.prepare('INSERT OR REPLACE INTO followers VALUES (?, ?, ?)').run(user.open_id, today(), mine.followers)
+  db.prepare('INSERT OR REPLACE INTO totals VALUES (?, ?, ?, ?)').run(user.open_id, today(), mine.likes, mine.videos.reduce((n, v) => n + (v.views ?? 0), 0))
 }
 let loading: Promise<void> | null = null
-/** Real data, also while YouTube shows sample data. Asks TikTok at most every 10 minutes. */
+/** Real data, also while YouTube shows sample data. Asks TikTok about every 5 minutes at most, or once a minute when Refresh is pressed. */
 export async function myTikTok(): Promise<TikTokAccount> {
   const s = tiktokStatus()
   if (!s.connected) throw new AppError('tiktok_not_connected', 'Connect TikTok in Settings first.', 401)
   if (!s.stats) throw new AppError('tiktok_stats_off', STATS_OFF, 403)
-  if (Date.now() - (cached()?.at ?? 0) > FRESH) {
+  const age = Date.now() - (cached()?.at ?? 0)
+  if (age > Math.min(OWN, maxAge())) {
     const mine = loading ??= fetchMine()
-    try { await mine } finally { if (loading === mine) loading = null }
+    try { await mine } catch (e) {
+      // A short outage should not empty the page. A sign-in problem has to be shown.
+      if (!(e instanceof AppError && ['offline', 'tiktok'].includes(e.code) && e.status !== 401 && e.status !== 409) || age > 3 * 3_600_000) throw e
+      noteProblem(e)
+    } finally { if (loading === mine) loading = null }
   }
   const c = cached()
   if (!c) throw new AppError('tiktok_not_connected', 'Connect TikTok in Settings first.', 401)
+  noteAge(c.at)
   const mine = JSON.parse(c.value) as Mine
-  const days = (db.prepare('SELECT day, count FROM followers WHERE owner = ? ORDER BY day DESC LIMIT 90').all(c.owner) as { day: string; count: number }[]).reverse().map((d) => ({ date: d.day, followers: d.count }))
+  const days = db.prepare('SELECT f.day AS date, f.count AS followers, t.likes, t.views FROM followers f LEFT JOIN totals t ON t.owner = f.owner AND t.day = f.day WHERE f.owner = ? ORDER BY f.day DESC LIMIT 366').all(c.owner).reverse().map((d) => ({ ...d })) as unknown as GrowthDay[]
   return { ...mine, videos: mine.videos.map((v) => ({ ...v, scores: config.scores ? scoreVideo(v, mine.videos) : null })), days }
 }
 
-export function wipeTikTok() { for (const t of ['sign_in', 'saved', 'mine', 'followers']) db.exec(`DELETE FROM ${t}`) }
+/** Notes the day's numbers while the app is open, so the growth chart has no gap on days nobody opens Overview. */
+export function noteTikTokDaily() {
+  const note = () => { if (tiktokStatus().stats) void myTikTok().catch(() => { /* tried again in 3 hours */ }) }
+  setTimeout(note, 20_000).unref(); setInterval(note, 3 * 3_600_000).unref()
+}
+
+export function wipeTikTok() { for (const t of ['sign_in', 'saved', 'mine', 'followers', 'totals']) db.exec(`DELETE FROM ${t}`) }

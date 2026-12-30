@@ -7,7 +7,7 @@ import { accessToken, googleError } from './google.ts'
 import type { Source } from './source.ts'
 
 const HOUR = 3_600_000
-const NAMES: Record<Bucket, string> = { search: 'searches', general: 'YouTube lookups' }
+const NAMES: Record<Bucket, string> = { search: 'searches', general: 'YouTube lookups', upload: 'YouTube uploads' }
 
 export function spend(bucket: Bucket, units = 1) {
   const day = pacificDay()
@@ -84,7 +84,7 @@ export const liveSource: Source = {
     const ids = await cached(`search:${q.toLowerCase().trim()}:${o.order ?? 'relevance'}:${after}`, 24 * HOUR, async () => {
       const r = await call<any>('search', { part: 'id', type: 'video', q, maxResults: '50', order: o.order ?? 'relevance', ...(after ? { publishedAfter: after } : {}) }, 'search')
       return (r.items ?? []).map((i: any) => i.id.videoId).filter(Boolean) as string[]
-    })
+    }, 24 * HOUR) // only 100 searches a day, so a refresh never uses one
     return videos(ids)
   },
   videos, channels,
@@ -123,6 +123,12 @@ export async function signedInChannel(): Promise<Channel | null> {
   return item ? toChannel(item) : null
 }
 
+export interface VideoState { uploadStatus: string; privacyStatus: string; publishAt?: string; failureReason?: string; rejectionReason?: string }
+/** How one of the user's own videos is doing right now. Not cached, because it is asked to see a change. */
+export async function videoState(id: string): Promise<VideoState | null> {
+  return (await call<any>('videos', { part: 'status', id }, 'general', true)).items?.[0]?.status ?? null
+}
+
 const SOURCES: Record<string, string> = {
   ADVERTISING: 'Ads', ANNOTATION: 'Annotations', CAMPAIGN_CARD: 'Campaign cards', END_SCREEN: 'End screens', EXT_URL: 'External', HASHTAGS: 'Hashtags', NO_LINK_EMBEDDED: 'Embedded players',
   NO_LINK_OTHER: 'Direct or unknown', NOTIFICATION: 'Notifications', PLAYLIST: 'Playlists', PROMOTED: 'YouTube promotions', RELATED_VIDEO: 'Suggested videos', SHORTS: 'Shorts feed',
@@ -146,5 +152,5 @@ export async function liveAnalytics(now = Date.now()): Promise<Analytics> {
       traffic: traffic.map((r) => ({ source: SOURCES[String(r[0])] ?? String(r[0]), views: Number(r[1]) })).slice(0, 8),
       avgViewPct: Number(total[0]?.[0] ?? 0), avgViewSec: Number(total[0]?.[1] ?? 0),
     }
-  })
+  }, HOUR) // YouTube adds these once a day
 }

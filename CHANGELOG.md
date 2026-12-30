@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-30
+
+### Added
+- If TikTok refuses a post as spam, Recent posts now offers to post it by hand: a button that opens TikTok's upload page and one that copies your caption.
+- A growth chart for TikTok in Overview: followers, views and likes over 7 days, 28 days, 90 days or a year.
+- Swellmark notes your TikTok numbers each day it is open, even if you do not look at them.
+- YouTube tags are sent with the video again.
+- Your numbers refresh by themselves every 5 minutes while Swellmark is on screen, and a Refresh button at the top gets new ones right away. It says how old the numbers are.
+- If YouTube or TikTok cannot be reached for a moment, the last numbers stay on screen.
+
+### Changed
+- YouTube videos go straight from Swellmark to your channel instead of through Buffer, so Buffer's limit of one Short a day no longer applies. YouTube allows 100 uploads a day and publishes scheduled videos itself. Sign in with Google once more to allow it.
+- TikToks still go through Buffer, because TikTok keeps posts from personal apps private.
+- "Posted" on YouTube now means YouTube finished getting the video ready.
+
 ## [0.10.0] - 2026-12-25
 
 ### Added

@@ -6,7 +6,7 @@ By using the app, you agree to these terms. If you do not agree, please do not u
 
 ## What the app does
 
-Swellmark is a free Windows app that helps you plan, make and post videos. If you connect TikTok, it can show your own numbers. If you add your own Buffer account, it can post a video you choose to your YouTube or TikTok when you tell it to.
+Swellmark is a free Windows app that helps you plan, make and post videos. If you connect TikTok, it can show your own numbers. When you tell it to, it can post a video you choose to your YouTube channel or, through your own Buffer account, to your TikTok.
 
 ## Your part
 

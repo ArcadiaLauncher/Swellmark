@@ -96,7 +96,7 @@ export function Meter({ label, value, tone = '', hint }: { label: string; value:
 export function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return <div className="tabs" role="group" aria-label={label}>{options.map(([k, t]) => <button key={k} aria-pressed={k === value} onClick={() => onChange(k)}>{t}</button>)}</div>
 }
-export function Copy({ text }: { text: string }) {
+export function Copy({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState('')
-  return <button className="button small" onClick={() => navigator.clipboard.writeText(text).then(() => setDone('Copied'), () => setDone('Copy blocked')).then(() => setTimeout(() => setDone(''), 1800))}><span aria-live="polite">{done || 'Copy'}</span></button>
+  return <button className="button small" onClick={() => navigator.clipboard.writeText(text).then(() => setDone('Copied'), () => setDone('Copy blocked')).then(() => setTimeout(() => setDone(''), 1800))}><span aria-live="polite">{done || label}</span></button>
 }
