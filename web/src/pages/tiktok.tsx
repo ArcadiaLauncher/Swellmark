@@ -1,12 +1,11 @@
 import { ArrowUpRight } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import type { SavedTikTok } from '../../../shared/types.ts'
-import { planVideo, splitTags, useDraft } from '../draft.ts'
 import { AiNote } from '../ai.tsx'
-import { AccountBox, Progress, Ready, Recent, usePosting, VideoBox } from '../posting.tsx'
-import { ago, api, bytes, tiktokSearch, useAction, useApi, useUrl } from '../lib.ts'
-import { Copy, Empty, Link, Loading, Page, Problem, Section } from '../ui.tsx'
-import { Confirm } from './upload.tsx'
+import { clearDraft, fromCaption, planVideo, setDraft, splitTags, useDraft } from '../draft.ts'
+import { ago, api, bytes, capital, tiktokSearch, useAction, useApi, useUrl, when } from '../lib.ts'
+import { AccountBox, Ready, Recent, Sent, SentBefore, TimeBox, TooClose, usePosting, usePostTime, VideoBox } from '../posting.tsx'
+import { Confirm, Copy, Empty, Link, Loading, Page, Problem, Section } from '../ui.tsx'
 
 export function TikTokFind() {
   const words = useApi<string[]>('/api/keywords')
@@ -51,26 +50,37 @@ export function TikTokPost() {
   const [about, setAbout] = useState(d.topic || d.title)
   const write = useAction(async () => { const r = await api<{ text: string }>('/api/ai/helper', { json: { kind: 'caption', topic: about, keyword: d.keyword, audience: d.audience } }); setCaption(r.text.slice(0, 2200)) })
   const [asking, setAsking] = useState(false)
-  const missing = [...p.missing, !caption.trim() && 'write a caption'].filter(Boolean)
-  return <Page title="Post to TikTok" lead="Write the caption, choose the video and post it from here." actions={<Link className="button" to="/tiktok">Find videos</Link>}>
+  const [later, setLater] = useState(false)
+  const t = usePostTime('tiktok', () => setLater(true), p.others)
+  const goes = later ? t.at : Date.now()
+  const missing = [...p.missing, !caption.trim() && 'write a caption', later && !t.ok && 'pick a time at least 5 minutes from now'].filter(Boolean)
+  const close = p.others && goes !== null && <TooClose at={goes} others={p.others} onPick={t.pick} />
+  // A draft for this same video already has its YouTube details. Without one, the caption becomes them.
+  const same = d.title ? caption.includes(d.title) : !d.topic || about === d.topic
+  const forYouTube = () => { if (!same) clearDraft(); if (!same || !d.title) setDraft(fromCaption(caption)) }
+  const another = () => { if (p.came && p.sent === p.came) clearDraft(); setCaption(''); setAbout(''); setLater(false); t.setText('') } // done on both sites
+  return <Page title="Post to TikTok" lead="Post straight to your TikTok profile, now or at a set time. Nothing waits in your TikTok inbox." actions={<Link className="button" to="/tiktok">Find videos</Link>}>
+    <Sent p={p} draft={same ? undefined : d.title || d.topic} onOther={forYouTube} onAnother={another} />
+    {p.send.error && <Problem error={p.send.error} />}
     <div className="split">
-      <Section title="Caption"><div className="form">
+      {!p.live && <><Section title="Caption"><div className="form">
         <label>Caption and hashtags <small>{caption.length} of 2,200</small><textarea rows={5} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="The boss was NOT supposed to do that #roblox" /></label>
         <label>What happens in the video <small>for writing the caption</small><textarea rows={2} maxLength={4000} value={about} onChange={(e) => setAbout(e.target.value)} placeholder="I open the last chest and the kraken wakes up" /></label>
         <div className="actions"><button className="button" disabled={write.busy || about.trim().length < 3} onClick={() => write.run()}>{write.busy ? 'Writing' : 'Write a caption'}</button><Copy text={caption} /></div>
         <AiNote busy={write.busy} />{write.error && <Problem error={write.error} />}
       </div></Section>
-      <div>
-        <Section title="Video"><Ready p={p}><div className="form">
-          <Progress p={p} />
-          {!p.send.busy && <><VideoBox p={p} /><AccountBox p={p} />
-            <button className="button primary" disabled={missing.length > 0} onClick={() => setAsking(true)}>Review and post</button>{missing.length > 0 && <p className="meta">Still to do: {missing.join(', ')}.</p>}</>}
-          {p.to && <p className="meta">Goes to {p.to.name}, right away. TikTok sounds cannot be added here, so put any music in the video first.</p>}
-        </div></Ready>{p.send.error && <Problem error={p.send.error} />}</Section>
-        <Recent p={p} />
-      </div>
+      <Section title="Video"><Ready p={p}><div className="form">
+          <VideoBox p={p} /><AccountBox p={p} />
+            <fieldset><legend>When to post</legend><div className="radios">{([[false, 'Right away', 'Live in a few minutes'], [true, 'At a set time', 'Even if this computer is off']] as const).map(([k, name, s]) => <label key={name}><input type="radio" name="when" checked={later === k} onChange={() => setLater(k)} /><span>{name}<small>{s}</small></span></label>)}</div>
+              <TimeBox t={t} open={later} label="Goes live" /></fieldset>
+            {close}
+            <button className="button primary" disabled={missing.length > 0} onClick={() => setAsking(true)}>{later ? 'Review and schedule' : 'Review and post'}</button>{missing.length > 0 && <p className="meta">Still to do: {missing.join(', ')}.</p>}
+          {p.to && <p className="meta">Goes live on {p.to.name} for everyone to see, not to your inbox or drafts. TikTok sounds cannot be added here, so put any music in the video first.</p>}
+        </div></Ready></Section></>}
+      <Recent p={p} />
     </div>
-    {asking && p.file && p.to && <Confirm onClose={() => setAsking(false)}><h2>Post this video on TikTok?</h2><dl className="review"><div><dt>File</dt><dd>{p.file.name}, {bytes(p.file.size)}</dd></div><div><dt>Account</dt><dd>{p.to.name}</dd></div><div><dt>Caption</dt><dd>{caption}</dd></div><div><dt>AI label</dt><dd>Not added. If the video has AI-made parts, add the label yourself on TikTok.</dd></div><div><dt>Visibility</dt><dd>Posted right away, for people to see. To remove it, delete it in TikTok.</dd></div></dl>
-      <div className="actions"><button className="button primary" onClick={() => { setAsking(false); void p.send.run({ text: caption }) }}>Post on TikTok</button><button className="button" onClick={() => setAsking(false)}>Go back</button></div></Confirm>}
+    {asking && p.file && p.to && <Confirm onClose={() => setAsking(false)}><h2>{later ? 'Schedule this TikTok?' : 'Post this video on TikTok?'}</h2><dl className="review"><div><dt>File</dt><dd>{p.file.name}, {bytes(p.file.size)}</dd></div><div><dt>Account</dt><dd>{p.to.name}</dd></div><div><dt>Caption</dt><dd>{caption}</dd></div><div><dt>AI label</dt><dd>Not added. If the video has AI-made parts, add the label yourself on TikTok.</dd></div><div><dt>Goes live</dt><dd>{later ? `${capital(when(t.at!))}. You can still move or cancel it until then.` : 'Right away, on your profile, for everyone to see. To remove it, delete it in TikTok.'}</dd></div></dl>
+      <SentBefore p={p} />{goes !== null && p.others && <TooClose at={goes} others={p.others} />}
+      <div className="actions"><button className="button primary" onClick={() => { setAsking(false); void p.send.run({ text: caption, ...(later ? { at: new Date(t.at!).toISOString() } : {}) }) }}>{later ? 'Schedule it' : 'Post on TikTok'}</button><button className="button" onClick={() => setAsking(false)}>Go back</button></div></Confirm>}
   </Page>
 }

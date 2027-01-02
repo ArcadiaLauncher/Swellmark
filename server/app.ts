@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { checklist, POST_PIECE } from '../shared/metrics.ts'
 import { coach, coachInput, critique, helper, helperInput } from './ai.ts'
-import { checkPost, listPosts, postAccounts, sendPostPiece, startPost } from './buffer.ts'
+import { cancelPost, checkPost, movePost, otherTikToks, postAccounts, postedByHand, refreshedPosts, sendPostPiece, startPost } from './buffer.ts'
 import { AppError, config, ROOT } from './config.ts'
 import { demoAvatar, demoSource, demoThumb } from './demo.ts'
 import { answering, freshAnswer, PRESSED } from './fresh.ts'
@@ -95,14 +95,19 @@ app.post('/api/ai/coach', async (c) => {
 
 // --- Posting to YouTube, and to TikTok through Buffer ---
 const site = z.enum(['youtube', 'tiktok'])
+const time = z.string().datetime({ offset: true, error: 'Pick a date and time.' })
 app.get('/api/post-accounts', async (c) => c.json(await postAccounts(site.parse(q(c, 'site')), q(c, 'fresh') === '1')))
-app.get('/api/posts', (c) => c.json(listPosts(site.parse(q(c, 'site')))))
-app.post('/api/posts', async (c) => c.json(await startPost(z.object({ site, name: z.string().min(1), size: z.number().int().nonnegative(), text: z.string().max(20_000), account: z.string().max(100).optional(), at: z.string().datetime({ offset: true }).optional(), youtube: z.unknown().optional() }).parse(await body(c)))))
+app.get('/api/posts', async (c) => c.json(await refreshedPosts(site.parse(q(c, 'site')))))
+app.post('/api/posts', async (c) => c.json(await startPost(z.object({ site, name: z.string().min(1), size: z.number().int().nonnegative(), text: z.string().max(20_000), account: z.string().max(100).optional(), at: time.optional(), youtube: z.unknown().optional() }).parse(await body(c)))))
 app.get('/api/posts/:id', async (c) => c.json(await checkPost(c.req.param('id'))))
 app.put('/api/posts/:id', async (c) => {
   if (Number(c.req.header('content-length') ?? 0) > POST_PIECE) throw new AppError('bad_chunk', 'That piece of the file is too large.')
   return c.json(await sendPostPiece(c.req.param('id'), Number(q(c, 'start')), new Uint8Array(await c.req.arrayBuffer())))
 })
+app.post('/api/posts/:id/cancel', async (c) => c.json(await cancelPost(c.req.param('id'))))
+app.post('/api/posts/:id/move', async (c) => c.json(await movePost(c.req.param('id'), z.object({ at: time }).parse(await body(c)).at)))
+app.post('/api/posts/:id/posted', (c) => c.json(postedByHand(c.req.param('id'))))
+app.get('/api/tiktok/times', async (c) => c.json(await otherTikToks()))
 
 // --- TikTok ---
 app.get('/api/tiktok/me', async (c) => c.json(await s.tiktokDashboard()))

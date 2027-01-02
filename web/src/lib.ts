@@ -111,8 +111,15 @@ export function since(at: number) {
   const m = Math.floor((Date.now() - at) / 60_000)
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : ago(new Date(at).toISOString())
 }
-export const clock = (s: number) => { const p = (x: number) => String(x).padStart(2, '0'); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = Math.round(s % 60); return h ? `${h}:${p(m)}:${p(r)}` : `${m}:${p(r)}` }
-export const bytes = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`)
+/** "tomorrow at 6:00 PM" or "Sat, Jan 2 at 4:00 PM". The year is there only when it is far away. */
+export function when(t: string | number | Date, now: Date = new Date()) {
+  const d = new Date(t), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5)
+  const day = days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(Math.abs(days) > 180 ? { year: 'numeric' } : {}) })
+  return `${day} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+}
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+export const clock = (s: number) => { const p = (x: number) => String(x).padStart(2, '0'); const t = Math.round(s), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), r = t % 60; return h ? `${h}:${p(m)}:${p(r)}` : `${m}:${p(r)}` }
+export const bytes = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)}\u00a0GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)}\u00a0MB` : `${Math.max(1, Math.round(b / 1e3))}\u00a0KB`)
 export const videoPath = (id: string) => `/video/${encodeURIComponent(id)}`
 export const channelPath = (id: string) => `/channel/${encodeURIComponent(id)}`
 /** TikTok gives apps no search, so results open on TikTok itself. */

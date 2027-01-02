@@ -45,6 +45,8 @@ export const helperInput = z.object({
   previous: z.string().max(12_000).default(''),
   change: z.string().trim().max(300).default(''),
   minutes: z.number().min(0.25).max(60).default(8),
+  /** A YouTube Short: no chapters, and a much shorter script. */
+  short: z.boolean().default(false),
 })
 export type HelperInput = z.infer<typeof helperInput>
 export type HelperResult = { items: { text: string; why: string }[]; text: string; tags: string[]; sample: boolean }
@@ -56,17 +58,22 @@ const tagShape = z.object({ tags: z.array(z.string()) })
 const TASKS = {
   ideas: { shape: listShape, ask: () => 'Suggest 6 video ideas that fit this channel. "text" is a working title, "why" is one sentence naming the evidence in the data that supports it. If the data holds no evidence, say it is a guess.' },
   titles: { shape: listShape, ask: () => 'Write 8 titles for this video, each 70 characters or fewer and clearly different in approach. "why" is one short sentence on what the title leans on.' },
-  description: { shape: textShape, ask: () => 'Write a description of 120 to 220 words. The first two lines say what the viewer gets. Then add a "Chapters" block with placeholder timestamps starting at 0:00 that the creator will correct, and up to 3 hashtags. No angle brackets.' },
+  description: { shape: textShape, ask: (i: HelperInput) => i.short ? 'Write a description of 50 to 90 words for this YouTube Short. The first line says what the viewer gets. No chapters or timestamps. End with up to 3 hashtags. No angle brackets.' : 'Write a description of 120 to 220 words. The first two lines say what the viewer gets. Then add a "Chapters" block with placeholder timestamps starting at 0:00 that the creator will correct, and up to 3 hashtags. No angle brackets.' },
   tags: { shape: tagShape, ask: () => 'List 12 to 18 tags, most specific first, under 450 characters in total. Include likely misspellings only if they are real ones.' },
   caption: { shape: textShape, ask: () => 'Write one TikTok caption of at most 150 characters that makes people curious without giving the ending away, then 3 to 5 fitting hashtags on the same line.' },
-  script: { shape: textShape, ask: (i: HelperInput) => `Write a script for a video of about ${i.minutes} minutes at 150 spoken words a minute. Use short section headings in capitals, spoken lines as plain text, and [square brackets] for what is on screen. Open with the result or the question, not a greeting.` },
+  script: { shape: textShape, ask: (i: HelperInput) => i.short ? `Write a script for a YouTube Short of about ${Math.round(i.minutes * 60)} seconds at 150 spoken words a minute. Use short spoken sentences as plain text, and [square brackets] for what is on screen. No headings, greeting or goodbye. The first sentence is the strangest or most important moment, something changes every few seconds, and the last sentence leads back into the first.` : `Write a script for a video of about ${i.minutes} minutes at 150 spoken words a minute. Use short section headings in capitals, spoken lines as plain text, and [square brackets] for what is on screen. Open with the result or the question, not a greeting.` },
 }
 
 /** Qwen is smaller and needs the shape and length spelled out. */
 const FOR_QWEN: Partial<Record<HelperInput['kind'], (i: HelperInput) => string>> = {
-  description: () => `\n\nWrite at least 120 words before the chapters: two opening lines, then two full paragraphs about what happens and who will enjoy it. Do not invent results or facts that are not in the topic.`,
+  description: (i) => i.short ? `\n\nWrite at least 50 words in full sentences: what happens, and who will enjoy it. Do not invent results or facts that are not in the topic. Never write a time such as 0:00.` : `\n\nWrite at least 120 words before the chapters: two opening lines, then two full paragraphs about what happens and who will enjoy it. Do not invent results or facts that are not in the topic.`,
   caption: () => `\n\nDo not repeat the topic sentence. Tease one moment and leave out how it ends. Each hashtag is one or two words and at most 14 letters, in lower case, such as #roblox or #gamedev. Never run a whole phrase together. For a video about a cake that caught fire, a good answer is: "The third cake was going so well. Then I smelled smoke. #baking #cake #kitchenfail"`,
-  script: (i) => `\n\nThe spoken words matter most: write about ${Math.round(i.minutes * 150)} of them, in full natural sentences, the way a person talks to a friend. Never write spoken lines in capitals. Give every section several sentences of speech and at most two short screen notes. Do not invent results or facts that are not in the topic; where the creator must fill something in, write (your detail here). Follow this layout exactly, with line breaks:
+  script: (i) => i.short ? `\n\nThe spoken words matter most: write about ${Math.round(i.minutes * 150)} of them, in short natural sentences, the way a person talks to a friend. Never write spoken lines in capitals. Do not invent results or facts that are not in the topic; where the creator must fill something in, write (your detail here). Follow this layout exactly, with line breaks:
+
+[Smoke pouring out of the oven]
+This cake caught fire twice before I got it right.
+[Five ingredients in a row]
+I only let myself use five ingredients. That sounds easy, until you forget one.` : `\n\nThe spoken words matter most: write about ${Math.round(i.minutes * 150)} of them, in full natural sentences, the way a person talks to a friend. Never write spoken lines in capitals. Give every section several sentences of speech and at most two short screen notes. Do not invent results or facts that are not in the topic; where the creator must fill something in, write (your detail here). Follow this layout exactly, with line breaks:
 
 THE RESULT
 [Finished cake on the table]
@@ -180,7 +187,7 @@ function sampleHelper(i: HelperInput): HelperResult {
   switch (i.kind) {
     case 'ideas': return { ...none, items: [`${T}: the first hour`, `I rebuilt ${t} with one rule`, `What ${t} gets wrong`, `${T} for people who hate tutorials`, `Three ${t} ideas, one weekend`].map((text) => ({ text, why: 'Filled in from a template. Set up Qwen or Claude for ideas based on your numbers.' })) }
     case 'titles': return { ...none, items: [`${T}, from zero to working`, `The ${t} mistake I kept making`, `I tried ${t} for a week`, `${T}: do this part first`, `Why my ${t} finally works`].map((text) => ({ text, why: 'Template title.' })) }
-    case 'description': return { ...none, text: `${T}, from the first try to the finished version.\n\nThis is a template, not a real answer. It shows the shape of a good description: what the viewer gets, who it is for, and where to jump to.\n\nChapters\n0:00 The result\n0:40 The plan\n3:10 What went wrong\n6:30 The fix\n\n#${t.replace(/[^\p{L}\p{N}]/gu, '')}` }
+    case 'description': return { ...none, text: `${T}, from the first try to the finished version.\n\nThis is a template, not a real answer. It shows the shape of a good description: what the viewer gets${i.short ? ' and who it is for.' : ', who it is for, and where to jump to.\n\nChapters\n0:00 The result\n0:40 The plan\n3:10 What went wrong\n6:30 The fix'}\n\n#${t.replace(/[^\p{L}\p{N}]/gu, '')}` }
     case 'tags': return { ...none, tags: [t, `${t} tutorial`, `${t} for beginners`, `how to ${t}`, `${t} tips`, `${t} guide`].map((x) => x.toLowerCase()) }
     case 'caption': return { ...none, text: `${T}, but wait for the end #${t.replace(/[^\p{L}\p{N}]/gu, '')} #template` }
     case 'script': return { ...none, text: `This is a template, not a real answer.\n\nOPENING\n[The finished result on screen]\nThis is ${t}. An hour ago it did not work at all.\n\nTHE PLAN\n[Notes or sketch]\nHere is what I wanted, and the one part I was worried about.\n\nWHAT BROKE\n[The failure]\nThis is where it went wrong, and why.\n\nTHE FIX\n[Close-up]\nThe change that made it work.\n\nCLOSE\n[Back to the result]\nIf you build one, start with this part.` }

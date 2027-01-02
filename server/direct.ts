@@ -4,7 +4,7 @@ import type { Post, PostAccount } from '../shared/types.ts'
 import { AppError, config } from './config.ts'
 import { accessToken, googleError, mayUpload, signedInTo } from './google.ts'
 import { cached } from './db.ts'
-import { signedInChannel, spend, videoState } from './youtube.ts'
+import { signedInChannel, spend, videoStates, type VideoState } from './youtube.ts'
 
 const offline = () => new AppError('offline', 'Could not reach YouTube. Check your internet connection and try again.', 502)
 
@@ -67,9 +67,8 @@ export async function sendPiece(rec: Post, url: string, start: number, bytes: Ui
 }
 
 const REASONS: Record<string, string> = { duplicate: 'it is the same as a video you already have', length: 'it is too long for this channel', copyright: 'of a copyright claim', inappropriate: 'of its content rules', termsOfUse: 'of its terms of use', invalidFile: 'it could not read the file', emptyFile: 'the file is empty', codec: 'it cannot read this kind of video', conversion: 'it could not convert the video' }
-/** Asks YouTube how the video is doing, so "posted" means YouTube said so. */
-export async function checkVideo(rec: Post, videoId: string): Promise<Pick<Post, 'status' | 'error'>> {
-  const s = await videoState(videoId)
+type Verdict = Pick<Post, 'status' | 'error'> & Partial<Pick<Post, 'at'>>
+function judge(rec: Post, s: VideoState | undefined): Verdict {
   if (!s) return { status: 'failed', error: 'YouTube no longer has this video. It may have been deleted there.' }
   if (s.uploadStatus === 'failed' || s.uploadStatus === 'rejected') {
     const why = s.failureReason ?? s.rejectionReason ?? ''
@@ -78,7 +77,13 @@ export async function checkVideo(rec: Post, videoId: string): Promise<Pick<Post,
   if (s.uploadStatus !== 'processed') return { status: 'publishing', error: null }
   if (rec.at) {
     if (s.privacyStatus === 'public') return { status: 'posted', error: null }
-    return s.publishAt || Date.parse(rec.at) > Date.now() - 600_000 ? { status: 'publishing', error: null } : { status: 'posted', error: 'YouTube has it, but it is not public. Open YouTube Studio to change that.' }
+    if (s.publishAt) return { status: 'publishing', error: null, at: new Date(s.publishAt).toISOString() } // the user may have moved it in YouTube Studio
+    return Date.parse(rec.at) > Date.now() - 600_000 ? { status: 'publishing', error: null } : { status: 'posted', error: 'YouTube has it, but it is not public. Open YouTube Studio to change that.' }
   }
   return { status: 'posted', error: s.privacyStatus === rec.youtube?.privacy ? null : `YouTube set it to ${s.privacyStatus}. Open YouTube Studio to change that.` }
+}
+/** Asks YouTube how videos are doing, so "posted" means YouTube said so. Up to 50 cost one lookup. */
+export async function checkVideos(posts: { rec: Post; videoId: string }[]): Promise<Post[]> {
+  const states = await videoStates(posts.map((p) => p.videoId))
+  return posts.map(({ rec, videoId }) => ({ ...rec, ...judge(rec, states.get(videoId)) }))
 }

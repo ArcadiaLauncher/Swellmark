@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { audit, blockedAsSpam, bestTime, growth, postTotals, tiktokAudit, checklist, freshCount, halfChange, localSlot, nextSlot, median, relatedTerms, scoreKeyword, scoreVideo, tagChars } from '../shared/metrics.ts'
+import { audit, becomesShort, bestTime, blockedAsSpam, checklist, clearTime, comparable, freshCount, gapName, growth, halfChange, localSlot, median, missed, nextSlot, postTotals, relatedTerms, samePost, sameTikTok, slotName, scoreKeyword, scoreVideo, tagChars, tiktokAudit, tiktokTimes, tooClose } from '../shared/metrics.ts'
 import type { Channel, TikTokVideo, Video } from '../shared/types.ts'
 
 const NOW = Date.parse('2026-12-20T12:00:00Z')
@@ -55,7 +55,33 @@ test('time slots use the viewer’s zone, including across midnight', () => {
 test('best time finds the stronger slot and admits a thin sample', () => {
   const vs = Array.from({ length: 24 }, (_, i) => vid(`${i}`, 7 * (i % 12) + (i < 12 ? 7 : 10), i < 12 ? 3000 : 1000))
   const b = bestTime(vs, 'UTC', NOW)
-  assert.equal(b.best[0].day, 0); assert.ok(b.best[0].index! > b.best[1].index!); assert.equal(b.confident, false); assert.equal(b.slots.length, 42)
+  assert.equal(b.best[0].day, 0); assert.equal(b.confident, false); assert.equal(b.slots.length, 42)
+  assert.equal(b.best.length, 1, 'the weaker slot is not suggested'); assert.match(slotName(b.best[0]), /^Sunday, /)
+})
+test('a time that did worse than usual is never suggested', () => {
+  const vs = [...[7, 14, 21, 28].map((d) => vid(`low${d}`, d, 500)), ...[4, 5, 6, 8, 9, 10, 11, 12].map((d) => vid(`v${d}`, d, 1000))]
+  const b = bestTime(vs, 'UTC', NOW), slow = b.slots.filter(comparable)
+  assert.equal(slow.length, 1); assert.ok(slow[0].index! < 1); assert.deepEqual(b.best, [])
+  assert.deepEqual(bestTime(vs.map((v) => ({ ...v, views: 1000 })), 'UTC', NOW).best, [], 'as good as usual is no reason to wait')
+})
+test('gaps between uploads read like words', () => {
+  assert.deepEqual([0.01, 1 / 24, 0.2, 1, 1.6, 2, 12.4].map(gapName), ['under an hour', '1 hour', '5 hours', '24 hours', '1.6 days', '2 days', '12 days'])
+  const twiceADay = Array.from({ length: 12 }, (_, i) => vid(`d${i}`, Math.floor(i / 2) + (i % 2) * 0.01, 1000))
+  assert.match(tiktokAudit(twiceADay, NOW).findings.find((f) => f.id === 'rhythm')!.evidence, /^Usually .* apart, longest recent gap (23|24) hours$/)
+})
+test('a post that did not go out is told for three days, unless the file went out after all', () => {
+  const at = (h: number) => new Date(NOW - h * 3_600_000).toISOString(), p = (b = {}) => ({ site: 'tiktok', fileName: 'a.mp4', status: 'failed', at: null as string | null, createdAt: at(200), ...b })
+  const ids = (...posts: ReturnType<typeof p>[]) => missed(posts, NOW).length
+  assert.equal(ids(p({ at: at(5) })), 1, 'set up long ago, failed today'); assert.equal(ids(p({ at: at(80) })), 0); assert.equal(ids(p({ createdAt: at(1) })), 1)
+  assert.equal(ids(p({ at: at(5), status: 'posted' })), 0); assert.equal(ids(p({ at: at(5), status: 'cancelled' })), 0)
+  for (const status of ['posted', 'posting', 'publishing']) assert.equal(ids(p({ at: at(5) }), p({ status, createdAt: at(2) })), 0, status)
+  assert.equal(ids(p({ at: at(5) }), p({ status: 'posted', createdAt: at(2), site: 'youtube' })), 1); assert.equal(ids(p({ at: at(5) }), p({ status: 'posted', createdAt: at(300) })), 1, 'an older post is not a second try')
+})
+test('only the same file on the same site counts as posted before', () => {
+  const p = (b = {}) => ({ site: 'tiktok', fileName: 'a.mp4', size: 9, status: 'posted', ...b }), f = { site: 'tiktok', fileName: 'a.mp4', size: 9 }
+  for (const status of ['posted', 'posting', 'publishing']) assert.ok(samePost([p({ status })], f), status)
+  for (const status of ['failed', 'cancelled', 'uploading']) assert.equal(samePost([p({ status })], f), undefined, status)
+  for (const other of [{ site: 'youtube' }, { fileName: 'b.mp4' }, { size: 10 }]) assert.equal(samePost([p(other)], f), undefined)
 })
 test('audit lists problems first and handles empty channels', () => {
   const ch: Channel = { id: 'c', title: 'C', handle: '', description: '', thumb: '', subs: 1, views: 1, videoCount: 1, createdAt: '', uploads: '' }
@@ -111,4 +137,28 @@ test('only a TikTok refused as spam gets the post-by-hand help', () => {
   assert.equal(blockedAsSpam({ ...r, site: 'youtube' }), false)
   assert.equal(blockedAsSpam({ ...r, status: 'publishing' }), false)
   assert.equal(blockedAsSpam({ ...r, error: null }), false)
+})
+
+test('a TikTok needs an hour clear of the others, spam blocks included', () => {
+  const now = Date.parse('2026-12-30T18:00:00Z'), min = 60_000
+  const p = (status: string, ago: number, error: string | null = null, site = 'tiktok') => ({ site, status, error, at: null, createdAt: new Date(now - ago * min).toISOString() })
+  const times = tiktokTimes([p('posted', 5), p('publishing', 59), p('failed', 2, 'flagged as spam'), p('failed', 1, 'Bad video'), p('uploading', 1), p('cancelled', 1), p('posted', 1, null, 'youtube')], [{ publishedAt: new Date(now - 90 * min).toISOString() }])
+  assert.deepEqual(times.map((t) => (now - t) / min), [5, 59, 2, 90])
+  assert.deepEqual(tiktokTimes([{ ...p('publishing', 5), at: new Date(now + 30 * min).toISOString() }]), [now + 30 * min], 'a scheduled one counts at its own time')
+  assert.equal(tooClose(times, now), now - 2 * min); assert.equal(tooClose(times, now + 60 * min), null); assert.equal(tooClose([], now), null)
+  assert.equal(clearTime([], now), now); assert.equal(clearTime([], now + 1), now + 5 * min)
+  assert.equal(clearTime(times, now), now + 60 * min, '58 minutes, rounded up to 5')
+  assert.equal(clearTime([now - 20 * min, now + 70 * min], now), now + 130 * min, 'a gap that is too small is skipped')
+})
+test('a TikTok on the profile is matched by how its caption starts', () => {
+  const long = 'In this town every house has a monster '.repeat(6), post = { text: `${long}#roblox #story`, createdAt: '2026-12-30T10:00:00Z' }
+  const on = (description: string, publishedAt = '2026-12-30T11:00:00Z') => sameTikTok(post, { description, publishedAt })
+  assert.equal(on(long.slice(0, 150)), true, 'TikTok cuts long captions off for apps')
+  assert.equal(on(long.slice(0, 150).replaceAll(' ', '\n')), true)
+  assert.equal(on('In this town nobody sleeps'), false); assert.equal(on(long.slice(0, 150), '2026-12-30T09:00:00Z'), false, 'it was up before')
+  assert.equal(sameTikTok({ ...post, text: '#fyp' }, { description: '#fyp', publishedAt: '2026-12-30T11:00:00Z' }), false, 'too short to tell')
+})
+test('upright and square videos of up to three minutes become Shorts', () => {
+  const f = (seconds: number, width: number, height: number) => becomesShort({ seconds, width, height })
+  assert.deepEqual([f(62, 1080, 1920), f(180, 1080, 1080), f(181, 1080, 1920), f(62, 1920, 1080)], [true, true, false, false])
 })

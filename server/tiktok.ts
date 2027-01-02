@@ -149,7 +149,7 @@ function toVideo(v: RawVideo, name: string): TikTokVideo {
     // Every TikTok counts as the same kind, so long and short ones are compared with each other.
     publishedAt: new Date(v.create_time * 1000).toISOString(), durationSec: v.duration ?? 0, isShort: true,
     views: v.view_count ?? null, likes: v.like_count ?? null, comments: v.comment_count ?? null, shares: v.share_count ?? null,
-    thumb: web(v.cover_image_url), hd: true, captions: false, url: web(v.share_url), scores: null,
+    thumb: web(v.cover_image_url), hd: true, captions: false, url: web(v.share_url).split('?')[0], scores: null, // without TikTok's tracking words
   }
 }
 type Mine = Omit<TikTokAccount, 'days'>

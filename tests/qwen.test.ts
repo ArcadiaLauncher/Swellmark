@@ -68,6 +68,13 @@ test('a change is sent with the last answer, and captions work', async () => {
   const r = (await (await post('/api/ai/helper', { kind: 'caption', topic: 'stew', previous: 'A long one', change: 'Shorter' })).json()) as any
   assert.equal(r.text, 'Shorter #stew'); assert.match(asked.messages[1].content, /A long one/); assert.match(asked.messages[1].content, /this change: Shorter/)
 })
+test('a Short is written without chapters, and its script is timed in seconds', async () => {
+  reply = [line('{"text":"Fine"}'), line('', { done: true, done_reason: 'stop' })]
+  const wants = async (x: object) => { await post('/api/ai/helper', { topic: 'stew', ...x }); return asked.messages[1].content as string }
+  assert.match(await wants({ kind: 'description' }), /"Chapters" block/); assert.match(await wants({ kind: 'script', minutes: 8 }), /about 8 minutes[^]*THE RESULT/)
+  assert.match(await wants({ kind: 'description', short: true }), /No chapters or timestamps/); assert.doesNotMatch(asked.messages[1].content, /"Chapters" block|before the chapters/)
+  assert.match(await wants({ kind: 'script', short: true, minutes: 70 / 60 }), /about 70 seconds[^]*about 175 of them/); assert.doesNotMatch(asked.messages[1].content, /THE RESULT|section headings in capitals/)
+})
 test('captions lose hashtags that are whole phrases', () => {
   assert.equal(tidyCaption('Wait for it. #roblox #robloxtycoonmaptutorial #gamedev'), 'Wait for it. #roblox #gamedev')
 })

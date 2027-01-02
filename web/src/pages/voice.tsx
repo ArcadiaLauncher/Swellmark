@@ -3,8 +3,7 @@ import { spokenWords } from '../../../shared/metrics.ts'
 import type { Voiceover, VoiceState } from '../../../shared/types.ts'
 import { useDraft } from '../draft.ts'
 import { ago, api, ApiError, bytes, clock, useAction, useApi } from '../lib.ts'
-import { Empty, Loading, Page, Problem, Section, useStatus } from '../ui.tsx'
-import { Confirm } from './upload.tsx'
+import { Confirm, Empty, Loading, Page, Problem, Section, useStatus } from '../ui.tsx'
 
 const fileUrl = (name: string) => `/api/voice/file?name=${encodeURIComponent(name)}`
 let kept = { text: '', voice: '' } // survives moving between pages

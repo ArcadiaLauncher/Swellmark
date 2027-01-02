@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -38,12 +39,16 @@ test('Claude can use the tools over the real connection', async () => {
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ['--import', 'tsx', 'server/mcp.ts'], env: { ...process.env as Record<string, string>, ...env, DATA_DIR: temp() } }))
   after(() => client.close())
   const { tools } = await client.listTools()
-  assert.equal(tools.length, 24)
-  assert.ok(tools.filter((t) => !t.annotations?.readOnlyHint).map((t) => t.name).sort().join() === 'make_voiceover,post_tiktok,save_tiktok,track_channel,upload_video,voiceover_status')
+  assert.equal(tools.length, 25)
+  assert.equal(tools.filter((t) => !t.annotations?.readOnlyHint).map((t) => t.name).sort().join(), 'change_scheduled_tiktok,make_voiceover,post_tiktok,save_tiktok,track_channel,upload_video,voiceover_status')
+  assert.equal(client.getServerVersion()?.version, JSON.parse(readFileSync('package.json', 'utf8')).version)
   for (const [name, args] of [['swellmark_status', {}], ['research_keyword', { keyword: 'obby' }], ['my_channel', {}], ['audit_channel', {}], ['best_time_to_post', {}], ['find_standouts', {}], ['list_tracked_channels', {}], ['trending_videos', { topic: 'obby' }], ['list_upload_files', {}], ['post_status', {}]] as const) {
     const r = await client.callTool({ name, arguments: args }) as any
     assert.ok(!r.isError, `${name}: ${r.content[0].text}`); assert.match(r.content[0].text, /SAMPLE DATA/)
   }
+  const data = async (name: string) => JSON.parse((await client.callTool({ name, arguments: {} }) as any).content[0].text).data
+  const time = (await data('best_time_to_post')).best[0]; assert.match(time.when, /^\w+day, /); assert.ok(time.swellmark_estimates.times_usual_views >= 1.1)
+  const check = await data('audit_channel'); assert.ok(check.swellmark_estimates.audit_score > 0 && check.to_do.every((f: any) => f.next) && !('thumb' in check))
   const missing = await client.callTool({ name: 'upload_video', arguments: { file: 'x.mp4', title: 'x', made_for_kids: false, short: true } }) as any
   assert.ok(missing.isError)
 })

@@ -57,13 +57,13 @@ There are two separate ways to use Claude.
 
 **YouTube** needs only your Google sign-in from step 1, with every box ticked. Videos go straight to your channel, up to 100 a day, and YouTube publishes scheduled ones itself.
 
-**TikTok** goes through [Buffer](https://buffer.com), because TikTok keeps posts from personal apps private and Buffer is a service it allows. Buffer is free for up to 3 accounts and allows 15 TikToks a day.
+**TikTok** videos go live on your profile by themselves, right away or at a set time. They never land in your TikTok inbox or drafts. They go through [Buffer](https://buffer.com), because TikTok keeps posts from personal apps private and Buffer is a service it allows. Buffer is free for up to 3 accounts. It allows 15 TikToks a day, up to 10 waiting for their time, and about 1,000 requests in 30 days.
 
 1. Make a free Buffer account and connect your TikTok there.
 2. Open [Buffer's API page](https://publish.buffer.com/settings/api) and create a key. If it asks, allow reading your account, and reading and writing posts and assets.
 3. Paste the key into **Settings > Posting to TikTok** and press **Save**.
 
-TikTok videos can be up to 1 GB. Add a YouTube thumbnail and the paid promotion label in YouTube Studio. Swellmark never adds an AI label: add it yourself when a video needs one. TikTok sounds cannot be added, so put any music in the video first.
+TikTok videos can be up to 1 GB. TikTok may block videos posted close together as spam, so Swellmark warns you when two are less than an hour apart, or when you choose a video you already posted there. Move or cancel a waiting TikTok under **Coming up**, and a waiting YouTube video in YouTube Studio. If a post fails while you are away, **Did not go out** at the top of Overview says why and what to do. Add a YouTube thumbnail and the paid promotion label in YouTube Studio. Swellmark never adds an AI label: add it yourself when a video needs one. TikTok sounds cannot be added, so put any music in the video first.
 
 ### 5. Your TikTok numbers (free, optional)
 
@@ -103,7 +103,7 @@ Install [Voicebox](https://voicebox.sh), a free app that makes speech on your ow
 Swellmark does not need to be open. To upload, put the video in the `videos` folder inside your Swellmark folder and ask something like: "Upload tycoon.mp4 to my channel, write the title and description with me first."
 
 - Claude can post only from that folder (`UPLOAD_FOLDER`).
-- Its YouTube posts are **private** unless you ask for something else. TikTok posts are public right away. Avoid choosing "always allow" for `upload_video` and `post_tiktok`.
+- Its YouTube posts are **private** unless you ask for something else. TikTok posts are public right away, or at the time you ask for. Avoid choosing "always allow" for `upload_video`, `post_tiktok` and `change_scheduled_tiktok`.
 - Keep Claude open until the video is uploaded.
 
 ## Browser extension
@@ -139,9 +139,9 @@ Without scores you still get search results, related terms, view counts, tags, c
 
 `npm run check` checks types and `npm test` runs all tests. `npm run desktop` opens the app from the code. `npm start` still runs it in a browser at http://localhost:4310, with its own separate `.env.local`, `data` and `videos` in this folder.
 
-Before every release, run `npm run preview` and look at what changed at http://localhost:4330. It uses made-up data and cannot post. Then `npm run preview:app -- 0.11.0` (the version it will become) builds a preview installer in `release/preview`, and `scripts/install-preview.ps1` puts it on this computer only, with your real data. The real release replaces it by itself.
+Before every release, run `npm run preview` and look at what changed at http://localhost:4330. It uses made-up data and cannot post. Then `npm run preview:app -- 0.12.0` (the version it will become) builds a preview installer in `release/preview`, and `scripts/install-preview.ps1` puts it on this computer only, with your real data. The real release replaces it by itself.
 
-To release: raise the version in `package.json`, `package-lock.json` and `server/mcp.ts`, give it a section in `CHANGELOG.md`, commit, then push a tag such as `v0.5.1`. GitHub tests it, builds the installer and publishes it. **Every installed copy then updates itself, so test first.**
+To release: raise the version in `package.json` and `package-lock.json`, give it a section in `CHANGELOG.md`, commit, then push a tag such as `v0.5.1`. GitHub tests it, builds the installer and publishes it. **Every installed copy then updates itself, so test first.**
 
 | Folder | What is in it |
 |---|---|

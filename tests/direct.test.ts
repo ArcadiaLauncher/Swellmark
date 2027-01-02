@@ -7,14 +7,14 @@ import { nextPiece, POST_PIECE } from '../shared/metrics.ts'
 import { fake, json, temp } from './helpers.ts'
 
 const MB = 1024 * 1024, ALL = 'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload', READ = ALL.split(' ')[0]
-let scope: string | undefined = ALL, opened: any[] = [], had = 0, size = 0, made = 0, trouble = '', state: any = null, where = ''
+let scope: string | undefined = ALL, opened: any[] = [], had = 0, size = 0, made = 0, trouble = '', state: any = null, where = '', lookups = 0
 const google = await fake((req, body, res) => {
   const url = new URL(req.url!, 'http://x'), p = url.pathname
   if (p === '/token') return json(res, { access_token: 'tok', refresh_token: 'r', expires_in: 3600, ...(scope === undefined ? {} : { scope }) })
   if (p === '/revoke') return json(res, {})
   assert.equal(req.headers.authorization, 'Bearer tok')
   if (p === '/youtube/v3/channels') return json(res, { items: [{ id: 'UCme', snippet: { title: 'My Channel', publishedAt: '2020-01-01T00:00:00Z' }, statistics: {}, contentDetails: { relatedPlaylists: { uploads: 'UU1' } } }] })
-  if (p === '/youtube/v3/videos') return json(res, { items: state ? [{ id: 'vid1', status: state }] : [] })
+  if (p === '/youtube/v3/videos') { lookups++; return json(res, { items: state ? [{ id: 'vid1', status: state }] : [] }) }
   if (req.method === 'POST') {
     if (trouble === 'limit') return json(res, { error: { message: 'x', errors: [{ reason: 'uploadLimitExceeded' }] } }, 400)
     opened.push({ ...JSON.parse(body.toString()), query: url.search, length: req.headers['x-upload-content-length'] })
@@ -96,6 +96,18 @@ test('YouTube itself publishes at the chosen time', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 864e5 + 1000 })
   state = { uploadStatus: 'processed', privacyStatus: 'public' }; assert.equal((await get(`/api/posts/${r.id}`)).status, 'posted')
 })
+test('one lookup settles every video still on its way, and none is asked about twice in 10 minutes', async (t) => {
+  const list = async () => (await get('/api/posts?site=youtube')).slice(0, 2).map((p: any) => [p.status, p.at])
+  const at = new Date(Date.now() + 864e5).toISOString(), moved = new Date(Date.now() + 2 * 864e5).toISOString()
+  await small({ at }); await small({ at }); lookups = 0
+  state = { uploadStatus: 'processed', privacyStatus: 'private', publishAt: moved }
+  assert.deepEqual(await list(), [['publishing', moved], ['publishing', moved]], 'a new time set in YouTube Studio is taken over'); assert.equal(lookups, 1)
+  state = { uploadStatus: 'processed', privacyStatus: 'public' }
+  await list(); assert.equal(lookups, 1)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 601_000 })
+  assert.deepEqual((await list()).map((x: any) => x[0]), ['posted', 'posted']); assert.equal(lookups, 2)
+  await list(); assert.equal(lookups, 2)
+})
 test('says so when YouTube refuses, hides or loses a video', async () => {
   const says = async (s: any) => { state = s; const r = await small(); return get(`/api/posts/${r.id}`) }
   let x = await says({ uploadStatus: 'rejected', rejectionReason: 'duplicate', privacyStatus: 'public' }); assert.equal(x.status, 'failed'); assert.match(x.error, /already have/)
@@ -111,6 +123,8 @@ test('when the last answer is lost for good, a later check finds the video', asy
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 400_000 })
   assert.equal((await get(`/api/posts/${r.id}`)).status, 'publishing'); assert.equal(made, 1)
   had = 0; const y = await get(`/api/posts/${cut.id}`); assert.equal(y.status, 'failed'); assert.match(y.error, /Nothing was posted/)
+  const lost = await (await post()).json() as any; t.mock.timers.setTime(Date.now() + 601_000)
+  assert.equal((await get('/api/posts?site=youtube')).find((p: any) => p.id === lost.id).status, 'failed', 'the list finds out by itself')
 })
 test('Claude can post from the videos folder', async () => {
   writeFileSync(path.join(folder, 'a.mp4'), ''); truncateSync(path.join(folder, 'a.mp4'), 21 * MB)

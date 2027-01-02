@@ -144,9 +144,13 @@ export interface Post {
   youtube?: YouTubeDetails
   at: string | null
   account: { id: string; name: string }
-  status: 'uploading' | 'posting' | 'publishing' | 'posted' | 'failed'
+  status: 'uploading' | 'posting' | 'publishing' | 'posted' | 'failed' | 'cancelled'
   error: string | null
   link: string | null
+  /** The user posted it themself after TikTok refused it from Buffer. */
+  byHand?: boolean
+  /** Only in lists: nothing has come in for this upload for a while, so it probably stopped. */
+  stopped?: boolean
   createdAt: string
 }
 

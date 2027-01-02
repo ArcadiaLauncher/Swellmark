@@ -3,8 +3,7 @@ import { checklist } from '../../../shared/metrics.ts'
 import { AiNote, Rich } from '../ai.tsx'
 import { clearDraft, getDraft, setDraft, splitTags, useDraft } from '../draft.ts'
 import { api, bytes, go, useAction } from '../lib.ts'
-import { ChecklistView, Copy, Empty, FileDrop, Link, Page, Problem, Ring, Section, Tabs, useStatus } from '../ui.tsx'
-import { Confirm } from './upload.tsx'
+import { ChecklistView, Confirm, Copy, Empty, FileDrop, Link, Page, Problem, Ring, Section, Tabs, useStatus } from '../ui.tsx'
 
 type Kind = 'ideas' | 'titles' | 'description' | 'tags' | 'script'
 interface Result { items: { text: string; why: string }[]; text: string; tags: string[]; sample: boolean }
@@ -19,6 +18,7 @@ export function Workshop({ topic }: { topic: string }) {
   const { status, reload } = useStatus()
   const [kind, setKind] = useState<Kind>('titles')
   const [minutes, setMinutes] = useState(8)
+  const [seconds, setSeconds] = useState(70)
   const [out, setOut] = useState(made)
   const [change, setChange] = useState('')
   const [clearing, setClearing] = useState(false)
@@ -32,7 +32,7 @@ export function Workshop({ topic }: { topic: string }) {
   const write = async (k: Kind, more: { change?: string; previous?: string } = {}) => {
     const now = getDraft()
     setStep(`Writing ${NAME[k].toLowerCase()}`)
-    const r = await api<Result>('/api/ai/helper', { json: { kind: k, topic: now.topic || (k === 'ideas' ? 'Anything that fits my channel' : ''), keyword: now.keyword, audience: now.audience, title: k === 'titles' || k === 'ideas' ? '' : now.title, minutes, ...more }, signal: stop.current!.signal })
+    const r = await api<Result>('/api/ai/helper', { json: { kind: k, topic: now.topic || (k === 'ideas' ? 'Anything that fits my channel' : ''), keyword: now.keyword, audience: now.audience, title: k === 'titles' || k === 'ideas' ? '' : now.title, short: now.short, minutes: now.short ? seconds / 60 : minutes, ...more }, signal: stop.current!.signal })
     setOut((o) => ({ ...o, [k]: r }))
     return r
   }
@@ -47,7 +47,7 @@ export function Workshop({ topic }: { topic: string }) {
   }))
   const busy = ask.busy || fill.busy, error = [ask.error, fill.error].find((e) => e && e.name !== 'AbortError')
   const r = out[kind]
-  const check = checklist({ title: d.title, description: d.description, tags: splitTags(d.tags), keyword: d.keyword })
+  const check = checklist({ title: d.title, description: d.description, tags: splitTags(d.tags), keyword: d.keyword, isShort: d.short })
   const started = Boolean(d.title.trim() || d.description.trim() || d.tags.trim())
   const full = Boolean(d.title.trim() && d.description.trim() && d.tags.trim())
   const redo = (c: string) => { if (r && c.trim()) void ask.run({ change: c.trim(), previous: asText(r).slice(0, 12_000) }) }
@@ -58,15 +58,16 @@ export function Workshop({ topic }: { topic: string }) {
           <form className="form" onSubmit={(e) => { e.preventDefault(); void ask.run() }}>
             <label>What happens in it<textarea rows={4} value={d.topic} onChange={(e) => setDraft({ topic: e.target.value })} placeholder="I rebuild my tycoon map with only 50 parts, and the last room breaks everything" required={kind !== 'ideas'} minLength={3} maxLength={4000} /></label>
             <div className="two"><label>Main keyword <small>optional</small><input value={d.keyword} maxLength={100} onChange={(e) => setDraft({ keyword: e.target.value })} /></label><label>Who it is for <small>optional</small><input value={d.audience} maxLength={300} onChange={(e) => setDraft({ audience: e.target.value })} /></label></div>
-            <Tabs label="What to write" value={kind} options={KINDS} onChange={setKind} />
-            {kind === 'script' && <label>Length in minutes<input type="number" min={1} max={60} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} /></label>}
+            <fieldset><legend>Kind of video</legend><Tabs label="Kind of video" value={d.short ? 'short' : 'long'} options={[['long', 'Normal video'], ['short', 'Short, up to 3 minutes']]} onChange={(v) => setDraft({ short: v === 'short' })} /></fieldset>
+            <fieldset><legend>What to write</legend><Tabs label="What to write" value={kind} options={KINDS} onChange={setKind} /></fieldset>
+            {kind === 'script' && (d.short ? <label>Length in seconds<input type="number" min={15} max={180} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} /></label> : <label>Length in minutes<input type="number" min={1} max={60} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} /></label>)}
             <div className="actions">{busy ? <><button type="button" className="button" onClick={() => stop.current?.abort()}>Stop</button><span role="status" className="working">{step}</span></> : <><button className="button primary">{r ? 'Write new' : 'Write'} {NAME[kind].toLowerCase()}</button>{!full && <button type="button" className="button" disabled={d.topic.trim().length < 3} onClick={() => fill.run()}>Fill in my whole draft</button>}</>}</div>
             <AiNote busy={busy} />
           </form>
         </Section>
         {error && <Problem error={error} />}
         {r && <Section title={NAME[kind]} aside={r.sample ? <span className="tag">Template, not a real answer</span> : undefined}>
-          {status.ai === 'qwen' && !r.sample && <p className="meta">Check it before you use it. Qwen can make up details{kind === 'script' && ', and long scripts come out shorter than you asked'}{kind === 'description' && ', and chapter times are guesses'}.</p>}
+          {status.ai === 'qwen' && !r.sample && <p className="meta">Check it before you use it. Qwen can make up details{kind === 'script' && ', and long scripts come out shorter than you asked'}{kind === 'description' && !d.short && ', and chapter times are guesses'}.</p>}
           {r.items.length > 0 && <ul className="picks">{r.items.map((i) => { const chosen = kind === 'titles' && d.title === i.text; return <li key={i.text} className={chosen ? 'chosen' : ''}><div><strong>{i.text}</strong><p className="meta">{kind === 'titles' && `${[...i.text].length} characters. `}{i.why}</p></div><button className="button small" disabled={chosen} onClick={() => setDraft(kind === 'ideas' ? { topic: i.text, title: i.text } : { title: i.text })}>{chosen ? 'In use' : 'Use'}</button></li> })}</ul>}
           {r.text && <><div className="prose tall">{kind === 'script' ? r.text : <Rich text={r.text} />}</div><div className="actions"><Copy text={r.text} /><button className="button small" onClick={() => setDraft(kind === 'script' ? { script: r.text } : { description: r.text })}>{kind === 'script' ? 'Keep' : 'Use'}</button></div></>}
           {r.tags.length > 0 && <><div className="chips">{r.tags.map((t) => <span key={t}>{t}</span>)}</div><div className="actions"><Copy text={r.tags.join(', ')} /><button className="button small" onClick={() => setDraft({ tags: r.tags.join(', ') })}>Use</button></div></>}
@@ -80,7 +81,7 @@ export function Workshop({ topic }: { topic: string }) {
           <label>Tags <small>separated by commas</small><textarea rows={2} value={d.tags} onChange={(e) => setDraft({ tags: e.target.value })} /></label>
           {d.script && <><label>Script<textarea rows={8} value={d.script} onChange={(e) => setDraft({ script: e.target.value })} /></label><Link className="button small" to="/voiceover">Make a voiceover</Link></>}
         </div>
-        {filled && started && <p className="notice">Read it before you upload. Chapter times are guesses until the video is edited.</p>}
+        {filled && started && <p className="notice">Read it before you upload.{!d.short && ' Chapter times are guesses until the video is edited.'}</p>}
         {started ? <><div className="score-line"><Ring value={check.score} label="Checklist score" size={64} /><h3>{check.items.filter((i) => i.ok).length} of {check.items.length} checks passed</h3></div><ChecklistView list={check} /></> : <p className="meta">A checklist starts here once your draft has a title, description or tags.</p>}
       </Section>
     </div>

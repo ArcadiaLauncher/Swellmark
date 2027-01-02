@@ -25,16 +25,16 @@ export function MarkChart({ videos, compact = false }: { videos: ScoredVideo[]; 
       })}
       <span className="mark-line" style={{ top: `${line}%` }}><em>Usual</em></span>
     </div>
-    {!compact && <figcaption>{active ? <><strong>{active.title}</strong> <span>{times(active.scores!.multiple!)} usual, {n(active.views)} views, {ago(active.publishedAt)}</span></> : <span>Oldest on the left. Above the line beat the channel’s usual views. Point at a bar to see the video.</span>}</figcaption>}
+    {!compact && <figcaption>{active ? <><strong>{active.title}</strong> <span>{times(active.scores!.multiple!)} usual, {n(active.views)} views, {ago(active.publishedAt)}</span></> : <span>Oldest on the left. Above the line beat the channel’s usual views. Press a bar to open its video.</span>}</figcaption>}
   </figure>
 }
 
-/** Starts at zero. With fit, the scale starts near the lowest value and is written beside the lines, so slow growth of a large total can be seen. */
+/** Starts at zero, or lower when a day lost more than it gained. With fit, the scale starts near the lowest value and is written beside the lines, so slow growth of a large total can be seen. */
 export function LineChart({ points, label, format = full, fit = false }: { points: { date: string; value: number }[]; label: string; format?: (x: number) => string; fit?: boolean }) {
   const [at, setAt] = useState<number | null>(null)
   if (points.length < 2) return <p className="meta">Not enough days yet.</p>
   const values = points.map((p) => p.value), high = Math.max(...values), low = Math.min(...values), room = Math.max(2, (high - low) * 0.15)
-  const min = fit ? Math.max(0, Math.floor(low - room)) : 0
+  const min = fit ? Math.max(0, Math.floor(low - room)) : Math.min(0, low) * 1.08
   const max = fit ? Math.ceil(high + room) : Math.max(1, high) * 1.08
   // Placed by date, so days without a number leave a gap in time.
   const time = points.map((p) => Date.parse(`${p.date}T12:00:00`)), span = time.at(-1)! - time[0]
@@ -48,7 +48,8 @@ export function LineChart({ points, label, format = full, fit = false }: { point
     <div className="line-plot" onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(nearest((e.clientX - r.left) / r.width)) }} onPointerLeave={() => setAt(null)}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${label} per day, ${day(points[0].date)} to ${day(points.at(-1)!.date)}`}>
         {[25, 50, 75].map((g) => <line key={g} x1="0" x2="100" y1={g} y2={g} className="grid" />)}
-        {!fit && <path d={`M0 100L${points.map((p, k) => `${x(k)} ${y(p.value)}`).join('L')}L100 100Z`} className="area" />}
+        {!fit && <path d={`M0 ${y(0)}L${points.map((p, k) => `${x(k)} ${y(p.value)}`).join('L')}L100 ${y(0)}Z`} className="area" />}
+        {min < 0 && <line x1="0" x2="100" y1={y(0)} y2={y(0)} className="grid zero" />}
         <path d={`M${points.map((p, k) => `${x(k)} ${y(p.value)}`).join('L')}`} className="line" />
       </svg>
       {fit && [max, min].map((v, k) => <span key={k} className="scale" style={k ? { bottom: 0 } : { top: 0 }}>{format(v)}</span>)}
@@ -67,7 +68,6 @@ export function Bars({ rows }: { rows: { label: string; value: number }[] }) {
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const BLOCKS = ['12-4 am', '4-8 am', '8 am-12', '12-4 pm', '4-8 pm', '8 pm-12']
-export const slotName = (s: { day: number; block: number }) => `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][s.day]}, ${['midnight to 4 am', '4 to 8 am', '8 am to noon', 'noon to 4 pm', '4 to 8 pm', '8 pm to midnight'][s.block]}`
 export function Heatmap({ t }: { t: BestTime }) {
   const max = Math.max(1.5, ...t.slots.map((s) => s.index ?? 0))
   return <div className="heat-wrap"><table className="heat"><caption className="sr">Median views compared with usual, by day and time posted</caption>

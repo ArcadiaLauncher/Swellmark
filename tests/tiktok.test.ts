@@ -1,6 +1,7 @@
 // TikTok sign-in, own numbers and saved links, against a stand-in for TikTok.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
@@ -22,7 +23,7 @@ const srv = await fake((req, body, res) => {
     lists++
     const { max_count, cursor = 0 } = JSON.parse(body.toString())
     assert.equal(max_count, 20)
-    const videos = Array.from({ length: cursor ? 5 : 20 }, (_, i) => { const k = cursor ? 20 + i : i; return { id: `v${k}`, video_description: k === 3 ? '' : `The boss was not supposed to do that ${k} #roblox`, create_time: Math.floor(Date.now() / 1000) - (4 + k * 3) * 86400, duration: k === 1 ? 400 : 30, view_count: k === 0 ? 5000 : 1000, like_count: 100, comment_count: 5, share_count: 7, share_url: k === 2 ? 'javascript:alert(1)' : `https://www.tiktok.com/@t/video/${k}`, cover_image_url: 'https://p16-sign.tiktokcdn-us.com/x.jpg' } })
+    const videos = Array.from({ length: cursor ? 5 : 20 }, (_, i) => { const k = cursor ? 20 + i : i; return { id: `v${k}`, video_description: k === 3 ? '' : `The boss was not supposed to do that ${k} #roblox`, create_time: Math.floor(Date.now() / 1000) - (4 + k * 3) * 86400, duration: k === 1 ? 400 : 30, view_count: k === 0 ? 5000 : 1000, like_count: 100, comment_count: 5, share_count: 7, share_url: k === 2 ? 'javascript:alert(1)' : `https://www.tiktok.com/@t/video/${k}?utm_campaign=tt4d_open_api&utm_source=key`, cover_image_url: 'https://p16-sign.tiktokcdn-us.com/x.jpg' } })
     return json(res, { data: { videos, cursor: 77, has_more: !cursor }, error: { code: 'ok' } })
   }
   if (p === '/v2/user/info/') return json(res, { data: { user: { open_id: 'o', display_name: 'Test Name', follower_count: followers, likes_count: 9000, video_count: 25 } }, error: { code: 'ok' } })
@@ -33,6 +34,7 @@ const srv = await fake((req, body, res) => {
 after(() => srv.close())
 Object.assign(process.env, { SWELLMARK_NO_ENV_FILE: '1', DATA_DIR: temp(), UPLOAD_FOLDER: temp(), VOICE_FOLDER: temp(), YOUTUBE_API_KEY: '', TIKTOK_CLIENT_KEY: 'good-key', TIKTOK_CLIENT_SECRET: 'good-secret', TEST_TIKTOK_BASE: srv.base })
 const { app } = await import('../server/app.ts')
+const { sentBefore, uploadableFiles } = await import('../server/buffer.ts')
 const req = (p: string, init: RequestInit = {}) => app.request(`http://localhost:4310${p}`, { ...init, headers: { host: 'localhost:4310', ...init.headers as Record<string, string> } })
 const post = (p: string, b: unknown) => req(p, { method: 'POST', body: JSON.stringify(b) })
 const get = async (p: string) => (await req(p)).json() as Promise<any>
@@ -78,6 +80,33 @@ test('own numbers: every page is read once, then kept for a while', async () => 
   assert.equal(a.videos[0].scores.multiple, 5); assert.deepEqual(a.videos[0].tags, ['roblox'])
   assert.equal(a.videos[1].scores.multiple, 1, 'a long TikTok is compared with the rest')
   assert.equal(a.videos[2].url, '', 'only web links are kept'); assert.equal(a.videos[3].title, 'No caption')
+})
+test('a TikTok refused as spam and then posted by hand is found on the profile', async () => {
+  const db = new DatabaseSync(path.join(process.env.DATA_DIR!, 'tiktok.db'))
+  const add = (id: string, text: string, days: number) => db.prepare('INSERT INTO posts VALUES (?, ?, ?, NULL, ?, 0)').run(id, 'x', 'failed', JSON.stringify({ id, site: 'tiktok', text, at: null, status: 'failed', error: 'TikTok flagged this post as potential spam.', link: null, createdAt: new Date(Date.now() - days * 864e5).toISOString() }))
+  add('first', 'The boss was not supposed to do that 0 #roblox', 5); add('again', 'The boss was not supposed to do that 0 #roblox', 4.5); add('other', 'This one was never posted #roblox', 5); add('early', 'The boss was not supposed to do that 1 #roblox', 5); db.close()
+  const by = Object.fromEntries((await get('/api/posts?site=tiktok')).map((p: any) => [p.id, p]))
+  for (const id of ['first', 'again']) { assert.equal(by[id].status, 'posted'); assert.equal(by[id].byHand, true); assert.equal(by[id].error, null); assert.equal(by[id].link, 'https://www.tiktok.com/@t/video/0') }
+  assert.equal(by.other.status, 'failed'); assert.equal(by.early.status, 'failed', 'that TikTok is older than the try')
+})
+test('the profile shows what went out, without asking Buffer', async () => {
+  const db = new DatabaseSync(path.join(process.env.DATA_DIR!, 'tiktok.db')), ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString()
+  const add = (id: string, k: number, made: number, more: object) => { const r = { id, site: 'tiktok', text: `The boss was not supposed to do that ${k} #roblox`, at: null, status: 'failed', error: null, link: null, createdAt: ago(made), ...more }; db.prepare('INSERT INTO posts VALUES (?, ?, ?, ?, ?, 0)').run(id, 'x', r.status, `buffer-${id}`, JSON.stringify(r)) }
+  // The stand-in's videos went up 4 + 3k days ago.
+  add('sent', 4, 20, { status: 'publishing', at: ago(16) })
+  add('lost', 5, 20, { error: 'Buffer no longer has this post.', fileName: 'lost.mp4', size: 3 }); writeFileSync(path.join(process.env.UPLOAD_FOLDER!, 'lost.mp4'), 'abc')
+  assert.match((await sentBefore('tiktok', 'lost.mp4'))!, /already sent to TikTok .*video\/5/, 'Claude looks before it posts a file again'); assert.deepEqual(await uploadableFiles(), [{ name: 'lost.mp4', size: 3, tiktok: 'posted' }])
+  add('deleted', 6, 23, { status: 'cancelled', at: ago(10), error: 'It was deleted in Buffer.' })
+  add('twin', 7, 26, { status: 'publishing', at: ago(1) }) // its caption was used before, for a video that is older than its time
+  add('tried', 8, 29, { error: 'Something broke.' }); add('worked', 8, 28.5, { status: 'posted', link: 'https://tiktok.com/@t/video/8' })
+  add('later', 0, 5, { status: 'publishing', at: ago(-2) })
+  const list = await get('/api/posts?site=tiktok'), by = Object.fromEntries(list.map((p: any) => [p.id, p]))
+  assert.deepEqual([by.sent.status, by.sent.byHand, by.sent.link], ['posted', undefined, 'https://www.tiktok.com/@t/video/4'])
+  for (const [id, k] of [['lost', 5], ['deleted', 6]] as const) assert.deepEqual([by[id].status, by[id].byHand, by[id].error, by[id].link], ['posted', true, null, `https://www.tiktok.com/@t/video/${k}`])
+  assert.notEqual(by.twin.status, 'posted'); assert.equal(by.later.status, 'publishing')
+  assert.equal(by.tried.status, 'failed', 'that video is from the second try'); assert.equal(by.worked.link, 'https://tiktok.com/@t/video/8')
+  const times = list.map((p: any) => Date.parse(p.at ?? p.createdAt)); assert.deepEqual(times, [...times].sort((a, b) => b - a), 'by when they go out, not by when they were set up')
+  db.exec('DELETE FROM posts'); db.close()
 })
 test('numbers are asked for again after 5 minutes, and stay when TikTok is down', async () => {
   const db = new DatabaseSync(path.join(process.env.DATA_DIR!, 'tiktok.db')), older = (min: number) => db.prepare('UPDATE mine SET at = at - ?').run(min * 60_000), before = lists

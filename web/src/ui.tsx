@@ -1,5 +1,5 @@
-import { ArrowUpRight, Check, CircleAlert, UploadCloud, X } from 'lucide-react'
-import { createContext, useContext, useState, type AnchorHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { ArrowUpRight, Check, CircleAlert, Clapperboard, UploadCloud, X } from 'lucide-react'
+import { createContext, useContext, useEffect, useRef, useState, type AnchorHTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { Checklist as List, ScoredVideo, Status, TikTokVideo, Video } from '../../shared/types.ts'
 import { ago, ApiError, bytes, channelPath, clock, go, isSample, n, outsideUrl, times, videoPath } from './lib.ts'
 
@@ -28,6 +28,13 @@ export function Page({ title, lead, actions, children }: { title: string; lead?:
 export function Section({ title, aside, children, className = '', id }: { id?: string; title?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
   return <section id={id} className={`panel ${className}`}>{title && <div className="panel-head"><h2>{title}</h2>{aside}</div>}{children}</section>
 }
+/** Asks before something that counts. */
+export function Confirm({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  // Beside a red button or under a warning, the safe one is chosen first, so pressing Enter too soon changes nothing.
+  useEffect(() => { const d = ref.current; if (!d || d.open) return; d.showModal(); d.querySelector<HTMLElement>('.danger + .button, .notice ~ .actions .button:last-child')?.focus() }, [])
+  return <dialog ref={ref} className="confirm" onCancel={(e) => { e.preventDefault(); onClose() }}><div>{children}</div></dialog>
+}
 export function Problem({ error, retry }: { error: ApiError; retry?: () => void }) {
   if (error.code === 'scores_off') return <ScoresOff />
   const setup = ['claude_not_set_up', 'claude_key', 'google_not_set_up', 'not_connected', 'google_sign_in', 'bad_key', 'api_off', 'claude_limit', 'qwen_missing', 'tiktok_not_connected', 'tiktok_stats_off', 'tiktok_not_set_up', 'tiktok_sign_in', 'buffer_key', 'buffer_scope', 'buffer_not_set_up'].includes(error.code)
@@ -51,7 +58,7 @@ export function Multiple({ v }: { v: ScoredVideo }) {
   return <span className={`multiple ${m >= 2 ? 'high' : m < 0.8 ? 'low' : ''}`} title="Views compared with this channel's usual. Swellmark estimate.">{times(m)} <small>usual</small></span>
 }
 export function Thumb({ v }: { v: Video }) {
-  return <span className="thumb">{v.thumb && <img src={v.thumb} alt="" width={160} height={90} loading="lazy" onError={(e) => { e.currentTarget.hidden = true }} />}<small>{clock(v.durationSec)}</small></span>
+  return <span className="thumb"><Clapperboard aria-hidden />{v.thumb && <img src={v.thumb} alt="" width={160} height={90} loading="lazy" onError={(e) => { e.currentTarget.hidden = true }} />}<small>{clock(v.durationSec)}</small></span>
 }
 /** The user's own TikToks. Each opens on TikTok. */
 export function TikTokList({ videos, limit = 6 }: { videos: TikTokVideo[]; limit?: number }) {
@@ -98,5 +105,5 @@ export function Tabs<T extends string>({ value, options, onChange, label }: { va
 }
 export function Copy({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState('')
-  return <button className="button small" onClick={() => navigator.clipboard.writeText(text).then(() => setDone('Copied'), () => setDone('Copy blocked')).then(() => setTimeout(() => setDone(''), 1800))}><span aria-live="polite">{done || label}</span></button>
+  return <button className="button small" disabled={!text.trim()} onClick={() => navigator.clipboard.writeText(text).then(() => setDone('Copied'), () => setDone('Copy blocked')).then(() => setTimeout(() => setDone(''), 1800))}><span aria-live="polite">{done || label}</span></button>
 }

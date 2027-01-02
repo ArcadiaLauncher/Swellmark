@@ -2,6 +2,45 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-02
+
+### Added
+- Schedule a TikTok for a time you pick, or for your best time. It goes live on your profile by itself, even if the computer is off.
+- Coming up, on Overview and both posting pages: every video that is waiting for its time. Move or cancel a TikTok there. A YouTube video opens in YouTube Studio.
+- Did not go out, at the top of Overview: a post that failed while you were not looking, with the reason and what to do. It stays for three days.
+- After sending a video to one site, one button takes the same file, words and time to the other.
+- A warning when two TikToks would be less than an hour apart, because TikTok may block them as spam, and a button for the first clear time.
+- A warning when you choose a video you already posted to that site, because TikTok may block a repeat as spam. Claude stops and asks you first, and sees which files in the upload folder were already posted.
+- Swellmark reads a video's length and shape before you post it, and says if YouTube will make it a Short.
+- "I posted it", for a TikTok you posted by hand after TikTok blocked it. Swellmark also finds it on your profile by itself.
+- The Workshop writes for Shorts: scripts timed in seconds, and descriptions without chapters.
+- Claude can move or cancel a scheduled TikTok.
+
+### Changed
+- The pages say plainly that TikToks go live on your profile, not to your inbox or drafts.
+- Swellmark looks on your own TikTok first and asks Buffer far less often, to stay inside its limit of about 1,000 requests in 30 days.
+- Posts are listed by when they go out, not by when you set them up.
+- Dates read like "tomorrow at 6:00 PM".
+- In Settings, a step you have finished folds away, so only what is left to do stays open.
+- Claude gets shorter and clearer answers about your posts, audits and best times, which uses fewer tokens.
+
+### Fixed
+- Posts no longer stay on "publishing" after they are out.
+- An upload that was cut off, for example because Swellmark was closed, no longer stays on "uploading". After ten minutes it shows as not posted.
+- A time you change in YouTube Studio or Buffer, or a post you delete in Buffer, now shows in Swellmark.
+- A post that Buffer only kept as a reminder is no longer called posted.
+- A TikTok that went up another way after it was refused, cancelled or deleted in Buffer no longer shows as not posted.
+- The video stays chosen when a post fails, so you can try again.
+- Days when you lost subscribers show in the chart.
+- "Are you sure" questions open in the middle of the window, with the safe button chosen first.
+- Buttons that stacked on top of each other, and the header and Best time table on a phone.
+- A video of 59.7 seconds showed as 0:60.
+- Recent posts show when a scheduled video went live, not when you set it up. A cancelled one says what time it was set for.
+- The Copy button stays off while there is nothing to copy.
+- Settings shows your channel's new name after you rename it on YouTube.
+- Best time no longer suggests a time that did worse than your usual views.
+- The audit no longer says "0.0 days apart" when you post several videos a day.
+
 ## [0.11.0] - 2026-12-30
 
 ### Added

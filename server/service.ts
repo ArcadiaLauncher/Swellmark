@@ -135,8 +135,13 @@ const mine = () => {
   if (!id) throw new AppError('no_my_channel', 'Tell Swellmark which channel is yours first.', 409)
   return id
 }
-/** The user's own channel is kept newer, until most of the day's lookups are gone. */
-const reportFor = (id: string) => (id === myChannelId() && usedOn(pacificDay(), 'general') < LIMITS.general * 0.8 ? newer(() => channelReport(id)) : channelReport(id))
+/** The user's own channel is kept newer, until most of the day's lookups are gone. Its saved name follows a rename on YouTube. */
+async function reportFor(id: string) {
+  if (id !== myChannelId()) return channelReport(id)
+  const r = await (usedOn(pacificDay(), 'general') < LIMITS.general * 0.8 ? newer(() => channelReport(id)) : channelReport(id))
+  if (!config.demo && r.channel.title !== getSetting('my_title')) setMyChannel(r.channel)
+  return r
+}
 export async function dashboard() {
   const id = mine()
   const report = await reportFor(id)

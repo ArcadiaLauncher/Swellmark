@@ -29,7 +29,7 @@ after(() => { google.close(); claude.close() })
 
 Object.assign(process.env, { WORKSHOP_AI: 'claude', SWELLMARK_NO_ENV_FILE: '1', DATA_DIR: temp(), UPLOAD_FOLDER: temp(), VOICE_FOLDER: temp(), YOUTUBE_API_KEY: 'k', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'sec', ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: claude.base, TEST_GOOGLE_BASE: google.base, CLAUDE_MONTHLY_LIMIT_USD: '0.03' })
 const { app } = await import('../server/app.ts')
-const { addUsage, db, pacificDay, setSetting, usedOn } = await import('../server/db.ts')
+const { addUsage, db, getSetting, pacificDay, setSetting, usedOn } = await import('../server/db.ts')
 const { config } = await import('../server/config.ts')
 
 const req = (p: string, init: RequestInit = {}, headers: Record<string, string> = {}) => app.request(`http://localhost:4310${p}`, { ...init, headers: { host: 'localhost:4310', ...headers, ...(init.headers as Record<string, string>) } })
@@ -82,6 +82,15 @@ test('a refresh gets new numbers, never a new search, and keeps the old ones whe
   older(10); addUsage(pacificDay(), 'general', 8000)
   assert.deepEqual(await calls(() => get('/api/dashboard')), [], 'saves the last lookups of the day')
   addUsage(pacificDay(), 'general', -8000); setSetting('my_channel', null)
+})
+test('Settings shows the new name after the channel was renamed', async () => {
+  const before = { id: getSetting('my_channel'), title: getSetting('my_title') }
+  setSetting('my_channel', 'UCxxxxxxxxxxxxxxxxxxxxxx'); setSetting('my_title', 'Old name')
+  assert.equal((await get('/api/status')).google.channelTitle, 'Old name')
+  await get('/api/channel?id=UCsomebodyelse0000000000'); assert.equal(getSetting('my_title'), 'Old name')
+  await get('/api/dashboard')
+  assert.equal((await get('/api/status')).google.channelTitle, 'Chan'); assert.equal(getSetting('my_channel'), 'UCxxxxxxxxxxxxxxxxxxxxxx')
+  setSetting('my_channel', before.id); setSetting('my_title', before.title)
 })
 test('other websites cannot use the app', async () => {
   assert.equal((await req('/api/status', {}, { host: 'evil.example' })).status, 403)

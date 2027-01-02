@@ -118,7 +118,7 @@ function App() {
       </main>
       <footer>{status && !status.demo && 'Video and channel data from YouTube. '}{status?.tiktok.stats && 'Your TikTok numbers from TikTok. '}Swellmark is independent and not made or endorsed by YouTube or TikTok. <Link to="/about">About and privacy</Link></footer>
     </div>
-    <nav className="tabbar" aria-label="Quick">{TABS.map(([to, label, Icon]) => <Link key={to} to={to} aria-current={url.pathname === to ? 'page' : undefined}><Icon aria-hidden />{label}</Link>)}<button onClick={() => sheet.current?.showModal()}><Menu aria-hidden />More</button></nav>
+    <nav className="tabbar" aria-label="Quick">{TABS.map(([to, label, Icon]) => <Link key={to} to={to} aria-current={url.pathname === to ? 'page' : undefined}><Icon aria-hidden />{label}</Link>)}<button aria-current={!TABS.some(([to]) => to === url.pathname) || undefined} onClick={() => sheet.current?.showModal()}><Menu aria-hidden />More</button></nav>
     <dialog ref={sheet} className="sheet" aria-label="All pages" onClick={(e) => { if (e.target === e.currentTarget) sheet.current?.close() }}><div><button className="icon" aria-label="Close" onClick={() => sheet.current?.close()}><X aria-hidden /></button><NavLinks path={url.pathname} onGo={() => sheet.current?.close()} /></div></dialog>
   </>
 }

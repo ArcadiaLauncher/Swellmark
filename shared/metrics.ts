@@ -184,7 +184,12 @@ export function localSlot(iso: string, timeZone: string) {
   }
 }
 
-/** Compares each upload with the channel's usual views, grouped by the local day and 4-hour block it went out in. */
+export const slotName = (s: { day: number; block: number }) => `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][s.day]}, ${['midnight to 4 am', '4 to 8 am', '8 am to noon', 'noon to 4 pm', '4 to 8 pm', '8 pm to midnight'][s.block]}`
+/** A time has to beat the usual views by this much before it is worth waiting for. */
+export const WORTH_WAITING = 1.1
+/** Whether a slot has enough uploads to say anything about it. */
+export const comparable = (s: { count: number }) => s.count >= 3
+/** Compares each upload with the channel's usual views, grouped by the local day and 4-hour block it went out in. Only times that did better than usual are best. */
 export function bestTime(uploads: Video[], timeZone: string, now = Date.now()): BestTime {
   const cells = new Map<string, number[]>()
   let sample = 0
@@ -202,8 +207,9 @@ export function bestTime(uploads: Video[], timeZone: string, now = Date.now()): 
     const c = cells.get(`${day}-${block}`) ?? []
     slots.push({ day, block, count: c.length, index: median(c) })
   }
-  const best = slots.filter((s) => s.count >= 3).sort((a, b) => b.index! - a.index!).slice(0, 3)
-  return { slots, best, sample, timeZone, confident: sample >= 30 && best.length >= 2 }
+  const compared = slots.filter(comparable)
+  const best = compared.filter((s) => s.index! >= WORTH_WAITING).sort((a, b) => b.index! - a.index!).slice(0, 3)
+  return { slots, best, sample, timeZone, confident: sample >= 30 && compared.length >= 2 }
 }
 
 /** The next time a posting slot comes round, at least an hour from now, in this computer's own time. */
@@ -232,6 +238,13 @@ interface PaceRules { perMonth: number; pace: string; noHits: string; trend: str
 const YOUTUBE_PACE: PaceRules = { perMonth: 4, pace: 'Aim for one a week. A pace you can hold for three months beats a burst.', noHits: 'Look at Standouts from channels your size and try one of their formats.', trend: 'Compare the titles and thumbnails of the two groups and note what changed.' }
 const TIKTOK_PACE: PaceRules = { perMonth: 8, pace: 'Aim for two a week. A pace you can hold for three months beats a burst.', noHits: 'Search your topic on TikTok, save the videos that did well, and try one of their formats.', trend: 'Compare the first seconds and captions of the two groups and note what changed.' }
 
+/** A gap between uploads the way a person says it. Somebody who posts twice a day should not read "0.0 days". */
+export function gapName(days: number) {
+  const hours = Math.round(days * 24)
+  if (hours < 1) return 'under an hour'
+  const [n, unit] = hours < 36 ? [hours, 'hour'] : [Number(days.toFixed(days < 10 ? 1 : 0)), 'day']
+  return `${n} ${unit}${n === 1 ? '' : 's'}`
+}
 const newestFirst = (uploads: Video[]) => [...uploads].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 50)
 /** Collects checks. A check that failed is renamed to say what to do. */
 function findings() {
@@ -245,7 +258,6 @@ function findings() {
 }
 /** The checks YouTube and TikTok share: pace, rhythm, breakouts and trend. */
 function paceChecks(vids: Video[], now: number, rules: PaceRules, add: Add) {
-
   const last30 = vids.filter((v) => now - Date.parse(v.publishedAt) < 30 * DAY).length
   add('cadence', 'Posting often enough', last30 >= rules.perMonth, `${last30} upload${last30 === 1 ? '' : 's'} in the last 30 days`,
     rules.pace, 15)
@@ -253,7 +265,7 @@ function paceChecks(vids: Video[], now: number, rules: PaceRules, add: Add) {
   const gaps = vids.slice(0, 13).slice(1).map((v, i) => (Date.parse(vids[i].publishedAt) - Date.parse(v.publishedAt)) / DAY)
   const mid = median(gaps)!
   const longest = Math.max(...gaps)
-  add('rhythm', 'Steady rhythm', longest <= Math.max(7, mid * 3), `Usually ${mid.toFixed(1)} days apart, longest recent gap ${longest.toFixed(0)} days`,
+  add('rhythm', 'Steady rhythm', longest <= Math.max(7, mid * 3), `Usually ${gapName(mid)} apart, longest recent gap ${gapName(longest)}`,
     'Keep one finished video in reserve for busy weeks.', 10)
 
   const scored = vids.map((v) => ({ v, m: scoreVideo(v, vids, now).multiple })).filter((x): x is { v: Video; m: number } => x.m !== null && now - Date.parse(x.v.publishedAt) >= 3 * DAY)
@@ -324,9 +336,40 @@ export function growth(days: GrowthDay[], what: 'followers' | 'likes' | 'views',
 // --- TikTok and voiceovers ---
 export const POST_PIECE = 10 * 1024 * 1024
 /** The next piece of a video to send. YouTube needs every piece but the last to be a multiple of 256 KB, which POST_PIECE is. */
+export const nextPiece = (r: { received: number; size: number }): [number, number] => [r.received, Math.min(r.received + POST_PIECE, r.size)]
 /** TikTok can refuse a post as spam, and sending it the same way again tends to fail too. */
 export const blockedAsSpam = (r: { site: string; status: string; error: string | null }) => r.site === 'tiktok' && r.status === 'failed' && /\bspam\b/i.test(r.error ?? '')
-export const nextPiece = (r: { received: number; size: number }): [number, number] => [r.received, Math.min(r.received + POST_PIECE, r.size)]
+/** The earlier post of this very file to the same site, if it went out, is on its way or is set for later. Refused and cancelled ones do not count. */
+export const samePost = <T extends { site: string; fileName: string; size: number; status: string }>(posts: T[], f: { site: string; fileName: string; size: number }): T | undefined =>
+  posts.find((p) => p.site === f.site && p.fileName === f.fileName && p.size === f.size && ['posted', 'posting', 'publishing'].includes(p.status))
+/** When a post went out or failed: its set time once that has passed, otherwise when it was sent. */
+export const wentOut = (p: { at: string | null; createdAt: string }, now = Date.now()) => (p.at && Date.parse(p.at) <= now ? p.at : p.createdAt)
+/** Posts of the last three days that did not go out. A scheduled one fails when nobody is looking, so Overview has to say it. Trying the same file again, with luck, clears it. */
+export const missed = <T extends { site: string; fileName: string; status: string; at: string | null; createdAt: string }>(posts: T[], now = Date.now()): T[] =>
+  posts.filter((p) => p.status === 'failed' && now - Date.parse(wentOut(p, now)) < 3 * DAY
+    && !posts.some((o) => o.site === p.site && o.fileName === p.fileName && o.createdAt > p.createdAt && ['posted', 'posting', 'publishing'].includes(o.status)))
+type Timed = { site: string; status: string; error: string | null; at: string | null; createdAt: string }
+/** When the user's TikToks went out or are due: the posts made here, the ones TikTok refused as spam, and the ones already on the profile. */
+export const tiktokTimes = (posts: Timed[], mine: { publishedAt: string }[] = []): number[] => [
+  ...posts.filter((p) => p.site === 'tiktok' && (p.status === 'posted' || p.status === 'publishing' || p.status === 'posting' || blockedAsSpam(p))).map((p) => Date.parse(p.at ?? p.createdAt)),
+  ...mine.map((v) => Date.parse(v.publishedAt)),
+]
+/** The nearest other TikTok within an hour of this time, or null. TikTok may take posts that close together for spam. */
+export const tooClose = (times: number[], when: number): number | null =>
+  times.filter((t) => Math.abs(t - when) < HOUR).sort((a, b) => Math.abs(a - when) - Math.abs(b - when))[0] ?? null
+/** The first moment from this time on that is an hour or more from every other TikTok, rounded up to 5 minutes. */
+export function clearTime(times: number[], when: number): number {
+  const mark = (t: number) => Math.ceil(t / 300_000) * 300_000
+  return [...times].sort((a, b) => a - b).reduce((t, x) => (Math.abs(x - t) < HOUR ? mark(x + HOUR) : t), mark(when))
+}
+const captionStart = (s: string) => [...s.replace(/\s+/g, ' ').trim()].slice(0, TIKTOK_CAPTION_SEEN - 10).join('')
+/** Whether one of the user's own TikToks is this post. Only the start of the caption can be compared, because TikTok shortens long ones for apps. */
+export const sameTikTok = (post: { text: string; createdAt: string }, v: { description: string; publishedAt: string }) =>
+  captionStart(post.text).length >= 8 && captionStart(v.description) === captionStart(post.text) && Date.parse(v.publishedAt) >= Date.parse(post.createdAt)
+/** What the file itself says about a video, read in the window before it is sent. */
+export interface VideoFacts { seconds: number; width: number; height: number }
+/** YouTube turns an upright or square video of up to three minutes into a Short by itself. */
+export const becomesShort = (v: VideoFacts) => v.height >= v.width && v.seconds <= SHORT_MAX_SEC
 /** Leaves only the words to be spoken: drops headings, [stage directions], timestamps, speaker labels and formatting. */
 export const spokenWords = (script: string) => script
   .replace(/\[[^\]\n]*\]/g, ' ')

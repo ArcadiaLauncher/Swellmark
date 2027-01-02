@@ -41,7 +41,7 @@ export function Keywords({ q }: { q: string }) {
           </> : <ScoresOffOrThin />}
         </Section>
         <Section title="Related terms">
-          {data.related.length ? <ul className="terms">{data.related.map((r) => <li key={r.term}><Link to={`/keywords?q=${encodeURIComponent(r.term)}`}>{r.term}</Link><span className="meta">in {r.videos} videos{r.medianViews !== null && `, ${n(r.medianViews)} typical views`}</span></li>)}</ul> : <Empty>The top results share no other phrases.</Empty>}
+          <Related key={data.query} terms={data.related} />
           <p className="meta">Phrases found in the titles and tags of the ranking videos.</p>
           <p><a className="button small" href={tiktokSearch(data.query)} target="_blank" rel="noreferrer">Search this on TikTok <ArrowUpRight aria-hidden /></a></p>
         </Section>
@@ -49,6 +49,13 @@ export function Keywords({ q }: { q: string }) {
       <Section title="Videos that rank now" aside={<div className="actions"><button className="button small" onClick={() => askCoach(`I am thinking about a video on "${data.query}". These titles rank now: ${data.videos.slice(0, 8).map((v) => `"${v.title}"`).join(', ')}. What angle is missing that would fit my channel?`)}>Ask the coach for an angle</button><Link className="button small primary" to={`/workshop?topic=${encodeURIComponent(data.query)}`}>Plan a video on this</Link></div>}><Tabs label="Sort by" value={sort} options={[['rank', 'Search order'], ['views', 'Most views'], ['new', 'Newest']]} onChange={setSort} />{data.videos.length ? <VideoList key={sort} videos={sorted} /> : <Empty>No videos found. Try fewer words.</Empty>}</Section>
     </>}
   </Page>
+}
+/** The first ones are shared by the most videos. The rest wait behind a button, so this is not longer than the scores beside it. */
+function Related({ terms }: { terms: KeywordReport['related'] }) {
+  const [all, setAll] = useState(false)
+  if (!terms.length) return <Empty>The top results share no other phrases.</Empty>
+  return <><ul className="terms">{(all ? terms : terms.slice(0, 8)).map((r) => <li key={r.term}><Link to={`/keywords?q=${encodeURIComponent(r.term)}`}>{r.term}</Link><span className="meta">in {r.videos} videos{r.medianViews !== null && `, ${n(r.medianViews)} typical views`}</span></li>)}</ul>
+    {!all && terms.length > 8 && <button className="button small" onClick={() => setAll(true)}>Show all {terms.length}</button>}</>
 }
 /** Saved keywords, with their scores side by side when asked for. */
 function Saved({ words }: { words: string[] }) {

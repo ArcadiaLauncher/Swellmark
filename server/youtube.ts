@@ -124,9 +124,10 @@ export async function signedInChannel(): Promise<Channel | null> {
 }
 
 export interface VideoState { uploadStatus: string; privacyStatus: string; publishAt?: string; failureReason?: string; rejectionReason?: string }
-/** How one of the user's own videos is doing right now. Not cached, because it is asked to see a change. */
-export async function videoState(id: string): Promise<VideoState | null> {
-  return (await call<any>('videos', { part: 'status', id }, 'general', true)).items?.[0]?.status ?? null
+/** How the user's own videos are doing right now, up to 50 for one lookup. A video YouTube no longer has is left out. Not cached, because it is asked to see a change. */
+export async function videoStates(ids: string[]): Promise<Map<string, VideoState>> {
+  const parts = await Promise.all(chunks([...new Set(ids)], 50).map(async (c) => (await call<any>('videos', { part: 'status', id: c.join(','), maxResults: '50' }, 'general', true)).items ?? []))
+  return new Map(parts.flat().map((v: any) => [v.id as string, v.status as VideoState]))
 }
 
 const SOURCES: Record<string, string> = {
